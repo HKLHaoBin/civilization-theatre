@@ -2,7 +2,7 @@
 
 This crate is the Windows-only isolation boundary for Issue #1. It launches a trusted native program in an ephemeral Windows AppContainer, attaches the process to an outer Job object, waits with a bounded timeout, and emits one JSON receipt on stdout.
 
-The launcher validates canonical workspace containment, rejects reparse-point path components and hard-linked files, holds trusted path handles while temporary ACLs are changed and restored, verifies trusted path identity with `GetFinalPathNameByHandleW`, and requires an explicit `--program-access-root` for the executable tree. The child receives an AppContainer token through `STARTUPINFOEXW` and `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`. The outer Job object contains bounded descendants (32 active processes), kills the tree on timeout or close, and terminates unhandled exceptions.
+The launcher validates canonical workspace containment, rejects reparse-point path components and hard-linked files, holds trusted path handles while temporary ACLs are changed and restored, snapshots directory descendants before inheritable grants, removes the AppContainer entry from new descendants during cleanup, and serializes ACL mutation for a workspace with a named mutex. It verifies trusted path identity with `GetFinalPathNameByHandleW` and requires an explicit `--program-access-root` for the executable tree. The child receives an AppContainer token through `STARTUPINFOEXW` and `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`. The outer Job object contains bounded descendants (32 active processes), kills the tree on timeout or close, and terminates unhandled exceptions.
 
 Usage from this directory:
 

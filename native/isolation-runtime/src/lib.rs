@@ -3,7 +3,7 @@ use std::fmt::{Display, Formatter};
 use std::fs;
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -42,11 +42,11 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, OpenProcessToken, ResumeThread, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    STARTUPINFOEXW,
+    CreateMutexW, CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, OpenProcessToken, ReleaseMutex, ResumeThread,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTUPINFOEXW,
 };
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -54,6 +54,7 @@ const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const DACL_SECURITY_INFORMATION: u32 = 0x0000_0004;
 
 const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+const WAIT_ABANDONED: u32 = 0x0000_0080;
 const PROFILE_HRESULT_OK: i32 = 0;
 const FILE_NAME_NORMALIZED: u32 = 0;
 const SUB_CONTAINERS_AND_OBJECTS_INHERIT: u32 = 0x0000_0003;
@@ -150,6 +151,17 @@ fn normalize_for_compare(path: &str) -> String {
     value.trim_end_matches('\\').to_ascii_lowercase()
 }
 
+fn win32_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        if let Some(unc) = rest.strip_prefix("UNC\\") {
+            return PathBuf::from(format!("\\\\{unc}"));
+        }
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
 fn absolute(path: &Path) -> Result<PathBuf> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
@@ -173,14 +185,17 @@ fn scoped_path(workspace: &Path, path: &Path, operation: &'static str) -> Result
     if !path_canonical.starts_with(&workspace_canonical) {
         return Err(RuntimeError::code(operation, ERROR_INVALID_PARAMETER));
     }
-    Ok(path)
+    Ok(path_canonical)
 }
 
 fn reject_reparse_components(path: &Path) -> Result<()> {
-    let absolute = absolute(path)?;
+    let absolute = win32_path(&absolute(path)?);
     let mut current = PathBuf::new();
     for component in absolute.components() {
         current.push(component);
+        if matches!(component, Component::Prefix(_) | Component::RootDir) {
+            continue;
+        }
         let attributes = unsafe { GetFileAttributesW(wide(&current).as_ptr()) };
         if attributes == INVALID_FILE_ATTRIBUTES {
             return Err(RuntimeError::win("GET_FILE_ATTRIBUTES"));
@@ -497,9 +512,53 @@ struct LockedPath {
     _handle: OwnedHandle,
 }
 
+struct WorkspaceAclLock {
+    handle: OwnedHandle,
+}
+
+impl Drop for WorkspaceAclLock {
+    fn drop(&mut self) {
+        unsafe {
+            ReleaseMutex(self.handle.raw());
+        }
+    }
+}
+
+fn workspace_mutex_name(workspace: &Path) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in normalize_for_compare(&workspace.to_string_lossy()).bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("Local\\civilization-theatre-acl-{hash:016x}")
+}
+
+fn walk_tree(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut pending = vec![absolute(root)?];
+    let mut paths = Vec::new();
+    while let Some(path) = pending.pop() {
+        reject_reparse_components(&path)?;
+        let is_directory = path.is_dir();
+        paths.push(path.clone());
+        if is_directory {
+            let entries = fs::read_dir(&path)
+                .map_err(|_| RuntimeError::code("ENUMERATE_ACL_TREE", ERROR_INVALID_PARAMETER))?;
+            for entry in entries {
+                let entry = entry.map_err(|_| {
+                    RuntimeError::code("ENUMERATE_ACL_TREE", ERROR_INVALID_PARAMETER)
+                })?;
+                pending.push(entry.path());
+            }
+        }
+    }
+    Ok(paths)
+}
+
 struct AclLedger {
     snapshots: Vec<AclSnapshot>,
     locks: Vec<LockedPath>,
+    inherited_roots: Vec<PathBuf>,
+    workspace_lock: Option<WorkspaceAclLock>,
 }
 
 impl AclLedger {
@@ -507,7 +566,38 @@ impl AclLedger {
         Self {
             snapshots: Vec::new(),
             locks: Vec::new(),
+            inherited_roots: Vec::new(),
+            workspace_lock: None,
         }
+    }
+
+    fn acquire_workspace_lock(
+        &mut self,
+        workspace: &Path,
+        handle_ledger: &Arc<HandleLedger>,
+    ) -> Result<()> {
+        let name = wide(workspace_mutex_name(workspace));
+        let raw = unsafe { CreateMutexW(null_mut(), FALSE, name.as_ptr()) };
+        if handle_is_invalid(raw) {
+            return Err(RuntimeError::win("CREATE_WORKSPACE_ACL_LOCK"));
+        }
+        let wait = unsafe { WaitForSingleObject(raw, 0) };
+        if wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED {
+            unsafe {
+                CloseHandle(raw);
+            }
+            return Err(RuntimeError::code(
+                "WORKSPACE_ACL_LOCK_BUSY",
+                if wait == WAIT_TIMEOUT {
+                    WAIT_TIMEOUT
+                } else {
+                    unsafe { GetLastError() }
+                },
+            ));
+        }
+        let handle = unsafe { OwnedHandle::from_raw(raw, handle_ledger)? };
+        self.workspace_lock = Some(WorkspaceAclLock { handle });
+        Ok(())
     }
 
     fn lock_path(
@@ -586,6 +676,24 @@ impl AclLedger {
 
     fn release_locks(&mut self) {
         self.locks.clear();
+        self.workspace_lock.take();
+    }
+
+    fn capture_tree(&mut self, root: &Path, handle_ledger: &Arc<HandleLedger>) -> Result<()> {
+        let root = absolute(root)?;
+        let key = normalize_for_compare(&root.to_string_lossy());
+        if !self
+            .inherited_roots
+            .iter()
+            .any(|existing| normalize_for_compare(&existing.to_string_lossy()) == key)
+        {
+            self.inherited_roots.push(root.clone());
+        }
+        for path in walk_tree(&root)? {
+            self.lock_path(&path, handle_ledger)?;
+            self.capture(&path)?;
+        }
+        Ok(())
     }
 
     fn capture(&mut self, path: &Path) -> Result<()> {
@@ -640,9 +748,53 @@ impl AclLedger {
         Ok(())
     }
 
-    fn restore(&self) -> Result<()> {
+    fn restore(&self, sid: PSID) -> Result<()> {
         let mut first_error = None;
+        let mut handled = Vec::new();
+        for root in &self.inherited_roots {
+            let mut paths = match walk_tree(root) {
+                Ok(paths) => paths,
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                    continue;
+                }
+            };
+            paths.sort_by_key(|path| path.components().count());
+            for path in paths {
+                let key = normalize_for_compare(&path.to_string_lossy());
+                let result =
+                    if let Some(snapshot) = self.snapshots.iter().find(|snapshot| {
+                        normalize_for_compare(&snapshot.path.to_string_lossy()) == key
+                    }) {
+                        let object_name = wide(&snapshot.path);
+                        let ok = unsafe {
+                            SetFileSecurityW(
+                                object_name.as_ptr(),
+                                DACL_SECURITY_INFORMATION,
+                                snapshot.descriptor.as_ptr() as PSECURITY_DESCRIPTOR,
+                            )
+                        };
+                        if ok == FALSE {
+                            Err(RuntimeError::win("RESTORE_PATH_DACL"))
+                        } else {
+                            Ok(())
+                        }
+                    } else {
+                        unsafe { remove_sid_acl(&path, sid) }
+                    };
+                if result.is_err() && first_error.is_none() {
+                    first_error = result.err();
+                }
+                handled.push(key);
+            }
+        }
         for snapshot in &self.snapshots {
+            let key = normalize_for_compare(&snapshot.path.to_string_lossy());
+            if handled.iter().any(|handled_key| handled_key == &key) || !snapshot.path.exists() {
+                continue;
+            }
             let object_name = wide(&snapshot.path);
             let ok = unsafe {
                 SetFileSecurityW(
@@ -754,6 +906,10 @@ unsafe fn update_acl(
         return Err(RuntimeError::code("SET_PATH_DACL", result));
     }
     Ok(())
+}
+
+unsafe fn remove_sid_acl(path: &Path, sid: PSID) -> Result<()> {
+    update_acl(path, sid, 0, REVOKE_ACCESS, NO_INHERITANCE)
 }
 
 unsafe fn replace_with_deny_acl(path: &Path, sid: PSID) -> Result<()> {
@@ -928,6 +1084,7 @@ fn grant_parent_traversal(
 
 fn grant_program_tree(
     acl_ledger: &mut AclLedger,
+    handle_ledger: &Arc<HandleLedger>,
     sid: PSID,
     workspace: &Path,
     root: &Path,
@@ -935,28 +1092,41 @@ fn grant_program_tree(
 ) -> Result<()> {
     let root = absolute(root)?;
     reject_reparse_components(&root)?;
-    grant_parent_traversal(acl_ledger, sid, workspace, &root)?;
-    acl_ledger.capture(&root)?;
-    unsafe {
-        update_acl(
-            &root,
-            sid,
-            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-            GRANT_ACCESS,
-            SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-        )
-    }?;
-    let program = absolute(program)?;
-    acl_ledger.capture(&program)?;
-    unsafe {
-        update_acl(
-            &program,
-            sid,
-            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-            GRANT_ACCESS,
-            NO_INHERITANCE,
-        )
+    if !root.is_dir() {
+        return Err(RuntimeError::code(
+            "PROGRAM_ACCESS_ROOT_REQUIRED",
+            ERROR_INVALID_PARAMETER,
+        ));
     }
+    grant_parent_traversal(acl_ledger, sid, workspace, &root)?;
+    let program = absolute(program)?;
+    let program_key = normalize_for_compare(&program.to_string_lossy());
+    let tree = walk_tree(&root)?;
+    if !tree
+        .iter()
+        .any(|path| normalize_for_compare(&path.to_string_lossy()) == program_key)
+    {
+        return Err(RuntimeError::code(
+            "PROGRAM_OUTSIDE_ACCESS_ROOT",
+            ERROR_INVALID_PARAMETER,
+        ));
+    }
+    for path in &tree {
+        acl_ledger.lock_path(path, handle_ledger)?;
+        acl_ledger.capture(path)?;
+    }
+    for path in tree {
+        unsafe {
+            update_acl(
+                &path,
+                sid,
+                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+                GRANT_ACCESS,
+                NO_INHERITANCE,
+            )?
+        };
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -1462,7 +1632,7 @@ pub struct IsolationRuntime;
 impl IsolationRuntime {
     pub fn run(config: RunConfig) -> Result<RunReceipt> {
         config.validate()?;
-        let workspace = absolute(&config.workspace)?;
+        let workspace = canonical(&absolute(&config.workspace)?, "CANONICALIZE_WORKSPACE")?;
         let custody = workspace.join(format!(".isolation-custody-{}", unique_suffix()));
         fs::create_dir(&custody).map_err(|_| RuntimeError::win("CREATE_CUSTODY_DIRECTORY"))?;
         let marker = custody.join("OWNER");
@@ -1496,7 +1666,7 @@ impl IsolationRuntime {
             &handle_ledger,
             &mut acl_ledger,
         );
-        let acl_restored = acl_ledger.restore().is_ok();
+        let acl_restored = acl_ledger.restore(profile.sid).is_ok();
         acl_ledger.release_locks();
         let profile_deleted = profile.delete().is_ok();
         let custody_removed = fs::remove_dir_all(&custody).is_ok();
@@ -1548,7 +1718,7 @@ impl IsolationRuntime {
         handle_ledger: &Arc<HandleLedger>,
         acl_ledger: &mut AclLedger,
     ) -> Result<RunReceipt> {
-        let program = absolute(&config.program)?;
+        let program = canonical(&absolute(&config.program)?, "CANONICALIZE_PROGRAM")?;
         let working_directory = scoped_path(
             workspace,
             config.working_directory.as_deref().unwrap_or(workspace),
@@ -1556,9 +1726,11 @@ impl IsolationRuntime {
         )?;
         let mut paths = Vec::new();
 
+        acl_ledger.acquire_workspace_lock(workspace, handle_ledger)?;
         capture_path_chain(acl_ledger, handle_ledger, workspace, workspace)?;
         if let Some(root) = &config.program_access_root {
-            capture_path_chain(acl_ledger, handle_ledger, workspace, root)?;
+            let root = scoped_path(workspace, root, "PROGRAM_ACCESS_ROOT_OUTSIDE_WORKSPACE")?;
+            capture_path_chain(acl_ledger, handle_ledger, workspace, &root)?;
         }
         for path in config.allow_paths.iter().chain(config.deny_paths.iter()) {
             let absolute_path = scoped_path(workspace, path, "PATH_OUTSIDE_WORKSPACE")?;
@@ -1573,7 +1745,15 @@ impl IsolationRuntime {
         let (_trusted_program, program_identity) = open_trusted_program(&program, handle_ledger)?;
         paths.push(program_identity);
         if let Some(root) = &config.program_access_root {
-            grant_program_tree(acl_ledger, profile.sid, workspace, root, &program)?;
+            let root = scoped_path(workspace, root, "PROGRAM_ACCESS_ROOT_OUTSIDE_WORKSPACE")?;
+            grant_program_tree(
+                acl_ledger,
+                handle_ledger,
+                profile.sid,
+                workspace,
+                &root,
+                &program,
+            )?;
         }
 
         for path in &config.allow_paths {
@@ -1583,6 +1763,7 @@ impl IsolationRuntime {
             }
             let identity = acl_ledger.lock_path(&absolute_path, handle_ledger)?;
             if absolute_path.is_dir() {
+                acl_ledger.capture_tree(&absolute_path, handle_ledger)?;
                 allow_path(acl_ledger, profile.sid, &absolute_path, true)?;
             } else {
                 allow_path(acl_ledger, profile.sid, &absolute_path, false)?;

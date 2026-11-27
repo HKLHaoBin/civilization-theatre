@@ -17,7 +17,8 @@ Implemented in the staged candidate
 - Ephemeral AppContainer profile/SID creation, token identity verification, and profile cleanup.
 - Canonical workspace/program containment, reparse-component rejection, final-path identity receipts, and hard-link rejection.
 - Trusted path handles held while temporary ACLs are changed and restored.
-- ACL ledger capture/restore, explicit AppContainer allow entries, and deny-entry construction that preserves the existing non-AppContainer DACL.
+- ACL ledger capture/restore, descendant snapshot/removal for inheritable directory grants, explicit AppContainer allow entries, and deny-entry construction that preserves the existing non-AppContainer DACL.
+- Same-workspace ACL mutation serialization with a named mutex, canonical relative-path handling, and hard-link/reparse containment.
 - Outer Job configuration with active-process bound, kill-on-close, unhandled-exception handling, descendant accounting, and cleanup guard.
 - Normal, abnormal, timeout, and inherited-child cleanup receipts with process identity, Job counts, custody state, ACL state, and handle ledger.
 - Native SQLite fixture proving allowed access and denied access from the same restricted AppContainer process identity.
@@ -26,8 +27,8 @@ Implemented in the staged candidate
 Exact validation commands and exits
 - cargo fmt --all -- --check — exit 0
 - cargo check --locked --all-targets — exit 0
-- cargo test --locked --all-targets -- --nocapture — exit 0; 4 integration tests passed
-- cargo test --locked --release --all-targets -- --nocapture — exit 0; 4 integration tests passed
+- cargo test --locked --all-targets -- --nocapture — exit 0; 5 integration tests passed, including relative-path canonicalization
+- cargo test --locked --release --all-targets -- --nocapture — exit 0; 5 integration tests passed
 - git diff --check — exit 0
 
 Staged intended files
@@ -52,6 +53,7 @@ Blockers and unverified layers
 - The passing SQLite acceptance fixture denies an outside-workspace database by withholding AppContainer access; the optional explicit --deny CLI path is not used as the acceptance proof.
 - LPAC-specific policy-mode evidence is not claimed; the verified runtime boundary is Windows AppContainer identity.
 - No merge or self-review was performed.
+- Independent review round 1 found two P1 ACL/concurrency findings and one P2 relative-path finding; the candidate was repaired, and a fresh independent review is required before PR delivery.
 - Completion relay JSON was not written: HERMES_COMPLETION_RELAY_STAGE_ID and HERMES_COMPLETION_RELAY_COMPLETION_FILE were absent, so the required stage_id could not be populated without fabrication. The fallback JSON path remains absent.
 
 External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.

@@ -339,6 +339,50 @@ fn trusted_program_must_be_inside_declared_access_root() {
 }
 
 #[test]
+fn relative_paths_are_canonicalized_before_launch() {
+    let workspace = unique_workspace("relative");
+    fs::create_dir_all(&workspace).expect("create relative workspace");
+    let (guard, bin, fixture) = copy_fixture(&workspace);
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace = workspace
+        .strip_prefix(&manifest)
+        .expect("workspace under manifest")
+        .to_path_buf();
+    let bin = bin
+        .strip_prefix(&manifest)
+        .expect("bin under manifest")
+        .to_path_buf();
+    let fixture = fixture
+        .strip_prefix(&manifest)
+        .expect("fixture under manifest")
+        .to_path_buf();
+    let output = Command::new(env!("CARGO_BIN_EXE_isolation-runtime"))
+        .current_dir(&manifest)
+        .arg("--program")
+        .arg(fixture)
+        .arg("--workspace")
+        .arg(workspace)
+        .arg("--program-access-root")
+        .arg(bin)
+        .arg("--timeout-ms")
+        .arg("1000")
+        .output()
+        .expect("run relative-path case");
+    assert!(
+        output.status.success(),
+        "relative-path runtime failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("\"status\":\"ok\""),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    drop(guard);
+}
+
+#[test]
 fn native_shutdown_receipts_cover_normal_abnormal_and_timeout() {
     let (_normal_guard, normal, _normal_workspace) = run_fixture_case("normal", &[], 5_000);
     assert!(normal.contains("\"shutdown\":\"normal\""));
