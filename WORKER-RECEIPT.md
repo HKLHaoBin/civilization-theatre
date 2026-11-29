@@ -69,9 +69,12 @@ Intended files
 Not staged by design
 - WORKER-PROMPT-R1.md
 - WORKER-FIX-PROMPT-R1.md
+- WORKER-FIX-PROMPT-R2.md
 - WORKER-STAGE-i6-r1.log
 - WORKER-STAGE-i6-fix-r1.log
+- WORKER-STAGE-i6-fix-r2.log
 - .worker-stage-i6-r1.json
+- .worker-stage-i6-fix-r2.json
 - Any cache, scratch, credential, environment, database, or build output.
 
 External delivery
