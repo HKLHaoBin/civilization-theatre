@@ -2351,7 +2351,7 @@ class WorldStore:
                 cause_ref = dict(kind='stimulus', stimulus_id=stimulus['id'],
                                  message_time=stimulus['at'], source_revision=1)
                 state['_crisis']['messages'].append(dict(
-                    id=message_id, stimulus_id=stimulus['id'],
+                    id=message_id, stimulus_id=stimulus['id'], intent_id=None,
                     sender_person_id=sender['id'], recipient_person_id=recipient['id'],
                     sender_country_id=sender['country_id'], recipient_country_id=recipient['country_id'],
                     visibility=stimulus['visibility'], status='scheduled',
@@ -4260,7 +4260,7 @@ class WorldStore:
         command_id = 'crisis-command-' + intent_id if action in ('crisis_command', 'command') else None
         cause_ref = _crisis_cause(intent_id, person['id'], state['revision'] + 1)
         message = dict(
-            id=message_id, stimulus_id=None, sender_person_id=person['id'],
+            id=message_id, stimulus_id=None, intent_id=intent_id, sender_person_id=person['id'],
             recipient_person_id=target['id'], sender_country_id=person['country_id'],
             recipient_country_id=target['country_id'], visibility=visibility,
             status='sent', message_time=state['time'], due_at=state['time'] + duration,
@@ -4271,7 +4271,7 @@ class WorldStore:
         state['_crisis_payloads'][message_id] = body['text']
         if command_id is not None:
             command = dict(
-                id=command_id, issuer_person_id=person['id'], recipient_person_id=target['id'],
+                id=command_id, intent_id=intent_id, issuer_person_id=person['id'], recipient_person_id=target['id'],
                 country_id=person['country_id'], authority='accepted', status='sent',
                 command_time=state['time'], delivered_at=None, response_id=None,
                 cause_ref=cause_ref,
@@ -4301,7 +4301,7 @@ class WorldStore:
             return dict(implemented=False, outcome=outcome, message_id=message['id'])
         response_id = 'crisis-response-' + intent_id
         response = dict(
-            id=response_id, message_id=message['id'], command_id=message.get('command_id'),
+            id=response_id, intent_id=intent_id, message_id=message['id'], command_id=message.get('command_id'),
             actor_person_id=person['id'], outcome=outcome, response_time=state['time'],
             decision_revision=state['revision'] + 1, visibility='recipient',
             cause_ref=_crisis_cause(intent_id, person['id'], state['revision'] + 1),
@@ -4388,7 +4388,8 @@ class WorldStore:
             artifact_id = 'crisis-artifact-' + message['id']
             if not any(item['id'] == artifact_id for item in state['_crisis']['artifacts']):
                 state['_crisis']['artifacts'].append(dict(
-                    id=artifact_id, message_id=message['id'], author_person_id=message['sender_person_id'],
+                    id=artifact_id, intent_id=message.get('intent_id'), message_id=message['id'],
+                    author_person_id=message['sender_person_id'],
                     public=True, created_at=state['time'], created_revision=state['revision'] + 1,
                     content_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest(),
                     cause_ref=message['cause_ref'],
