@@ -141,7 +141,12 @@ R6 replacement permitted checks
 - No self-review, independent review, merge, CI, release, Pi SDK execution, or product acceptance was performed. Prior real-service and end-to-end blockers remain unchanged.
 
 R6 replacement delivery state
-- Implementation and permitted checks are complete; push/PR readback must succeed before the stage completion JSON is written. Exact delivery readback is appended after the source candidate is pushed; the final documentation-only head is bound by `.worker-stage-i7-fix-r6-r2.json` and the PR delivery note.
+- Source/tests/documentation commit: `b385059520a43836458103d924803be54f3d8a34`; contains only the seven intended files listed above.
+- `git push origin issue/i7` — exit 0. `git ls-remote origin refs/heads/issue/i7` and `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` read back the same exact head `b385059520a43836458103d924803be54f3d8a34`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, head `issue/i7`, and unchanged base `main` / `9179892d86d6344615e79c684d28ab6949ffa34c`.
+- The exact-base two-dot name/status/stat diff was checked after commit; no base file was deleted. AST comparison verified the 21 non-target ActorHost methods remained identical to the entry candidate; only admission, ownership, stop/close, and pending-state paths changed.
+- All 22 pre-existing untracked worker files were preserved and excluded from the commit. The required R6 replacement completion JSON was still absent before delivery verification.
+- This final receipt update is documentation-only and follows the verified source push. Its final remote/PR head must be read back again, the R6 delivery note posted/read back, and only then may `.worker-stage-i7-fix-r6-r2.json` bind the exact final head. The final head is intentionally not self-referentially embedded in its own commit.
+- Review remains `not-started`; no merge, CI, artifact, device, real provider, or product acceptance is asserted.
 
 Prior completion relay blocker (r1)
 - `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.
