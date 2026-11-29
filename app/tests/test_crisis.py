@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from app.scenario import ScenarioError, validate_scenario
-from app.world import WorldStore, _crisis_on_death, _crisis_on_successor
+from app.world import WorldError, WorldStore, _crisis_on_death, _crisis_on_successor
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
@@ -27,6 +27,26 @@ class CrisisTests(unittest.TestCase):
         config = self._config(count)
         return WorldStore(SCRATCH / f'crisis-unit-{count}.sqlite')._initial_state(
             config, self.geography)
+
+    def _legacy_state(self):
+        config = validate_scenario(
+            json.loads((DATA / 'scenarios' / 'iron-4.json').read_text(encoding='utf-8')),
+            self.geography)
+        return WorldStore(SCRATCH / 'crisis-legacy.sqlite')._initial_state(config, self.geography)
+
+    def _delivered_command(self, state, world, intent_id='command-fixture'):
+        king = next(p for p in state['persons'] if p['id'] == 'person-country-1-king')
+        target = next(p for p in state['persons'] if p['id'] == 'person-country-1-finance')
+        effect = world._crisis_send(
+            state, king, intent_id,
+            {'action': 'crisis_command', 'to': target['id'], 'text': '请独立决定'},
+            '成功', True, 'crisis_command')
+        node = next(q for q in state['queue']
+                    if q['kind'] == 'crisis_deliver' and q['message_id'] == effect['message_id'])
+        state['queue'].remove(node)
+        state['time'] = node['at']
+        world._process_event(state, node)
+        return king, target, effect
 
     def test_fresh_four_five_six_country_crisis_scenarios_validate(self):
         for count in (4, 5, 6):
@@ -141,6 +161,93 @@ class CrisisTests(unittest.TestCase):
              'request_id': 'request-test', 'committed_revision': state['revision'] + 1})
         self.assertEqual(state['_messages'][successor['id']][0]['text'], 'public inheritance text')
         self.assertNotIn('public inheritance text', json.dumps(WorldStore._public(state), ensure_ascii=False))
+
+    def test_death_cleanup_makes_delivered_command_terminal(self):
+        state = self._state()
+        world = WorldStore(SCRATCH / 'crisis-death-terminal.sqlite')
+        issuer, recipient, effect = self._delivered_command(state, world, 'death-terminal')
+        message = next(item for item in state['_crisis']['messages'] if item['id'] == effect['message_id'])
+        command = next(item for item in state['_crisis']['commands'] if item['id'] == effect['command_id'])
+        _crisis_on_death(state, {'id': 'death-terminal', 'person_id': issuer['id']}, state['revision'] + 1)
+        self.assertEqual(message['status'], 'cancelled_by_death')
+        self.assertEqual(command['status'], 'cancelled_by_death')
+        legacy = next(item for item in state['_commands'] if item['id'] == effect['command_id'])
+        self.assertFalse(legacy['delivered'])
+        with self.assertRaises(WorldError) as error:
+            world._crisis_record_response(
+                state, recipient, 'late-death-response', message, 'accepted', '', True)
+        self.assertEqual(error.exception.code, 'CRISIS_MESSAGE_CANCELLED_BY_DEATH')
+        self.assertEqual(command['status'], 'cancelled_by_death')
+
+    def test_decision_timeout_records_unknown_and_rejects_late_response(self):
+        state = self._state()
+        world = WorldStore(SCRATCH / 'crisis-decision-timeout.sqlite')
+        _, recipient, effect = self._delivered_command(state, world, 'decision-timeout')
+        message = next(item for item in state['_crisis']['messages'] if item['id'] == effect['message_id'])
+        timeout = next(q for q in state['queue']
+                       if q['kind'] == 'crisis_decision_timeout' and q['message_id'] == message['id'])
+        self.assertEqual(timeout['at'], message['decision_due_at'])
+        state['queue'].remove(timeout)
+        state['time'] = timeout['at']
+        world._process_event(state, timeout)
+        response = next(item for item in state['_crisis']['responses'] if item['id'] == message['response_id'])
+        command = next(item for item in state['_crisis']['commands'] if item['id'] == effect['command_id'])
+        self.assertEqual(response['outcome'], 'unknown')
+        self.assertEqual(message['terminal_reason'], 'decision_timeout')
+        self.assertEqual(command['status'], 'unknown')
+        with self.assertRaises(WorldError) as error:
+            world._apply_action(
+                state, recipient, 'late-timeout-response',
+                {'action': 'respond', 'command_id': effect['command_id'], 'accept': True}, '成功')
+        self.assertEqual(error.exception.code, 'CRISIS_RESPONSE_LATE')
+        self.assertEqual(command['status'], 'unknown')
+
+    def test_crisis_response_without_optin_is_cleanly_unsupported(self):
+        state = self._legacy_state()
+        world = WorldStore(SCRATCH / 'crisis-legacy-response.sqlite')
+        person = state['persons'][0]
+        body = {'action': 'crisis_respond', 'message_id': 'missing',
+                'outcome': 'accepted', 'text': 'redacted'}
+        with self.assertRaises(WorldError) as validation_error:
+            world._validate_body(body, state=state)
+        self.assertEqual(validation_error.exception.code, 'UNSUPPORTED')
+        with self.assertRaises(WorldError) as apply_error:
+            world._apply_action(state, person, 'legacy-crisis-response', body, '成功')
+        self.assertEqual(apply_error.exception.code, 'UNSUPPORTED')
+        self.assertNotIn('_crisis', state)
+
+    def test_successor_appointment_restores_extinct_country_status(self):
+        state = self._state()
+        successor_id = 'person-successor-status'
+        state['_crisis']['country_status']['country-1'] = 'extinct'
+        successor = {
+            'id': successor_id, 'name': '代理财政官', 'country_id': 'country-1',
+            'office': 'finance', 'office_id': 'office-country-1-finance',
+            'location': 'place-1',
+        }
+        state['persons'].append(successor)
+        source = {'kind': 'lifecycle_job', 'job_id': 'job-status', 'generation': 1,
+                  'request_id': 'request-status', 'committed_revision': state['revision'] + 1}
+        state['_lifecycle']['person_origins'][successor_id] = {
+            'kind': 'dm_introduction', 'introduced_revision': 1,
+            'identity': {k: successor[k] for k in ('id', 'name', 'country_id', 'office', 'office_id', 'location')},
+            'source_ref': source,
+        }
+        state['_lifecycle']['tenures'].append({
+            'id': 'tenure-office-country-1-finance:' + successor_id + ':' + str(state['revision'] + 1),
+            'office_id': successor['office_id'], 'person_id': successor_id,
+            'from_revision': state['revision'] + 1, 'to_revision': None, 'basis_refs': [], 'source_ref': source,
+        })
+        state['_messages'][successor_id] = []
+        _crisis_on_successor(
+            state, 'person-country-1-king', successor_id, successor['office_id'],
+            'vacancy-status', state['revision'] + 1, source)
+        self.assertEqual(state['_crisis']['country_status']['country-1'], 'active')
+        self.assertEqual(
+            [item['kind'] for item in state['_crisis']['transitions']
+             if item.get('country_id') == 'country-1'][-1],
+            'country_restored')
+        self.assertEqual(state['crisis']['country_status']['country-1'], 'active')
 
 
 if __name__ == '__main__':

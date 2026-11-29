@@ -268,7 +268,7 @@ class Adjudicator:
             raise WorldError('WORLD_PAUSED', '世界没有运行')
         return decision
 
-    def _compile(self, decision, lifecycle_version=None):
+    def _compile(self, decision, lifecycle_version=None, state=None):
         for body in decision['effects']:
             if (lifecycle_version == 'p09-lifecycle-v1'
                     and body.get('action') in ('resolve_physical_attempt','write_office_document','read_office_document')):
@@ -290,7 +290,7 @@ class Adjudicator:
             if body.get('action') not in ('wait','investigate','send','travel','ship','command','respond','meet',
                                          'crisis_message','crisis_command','crisis_respond'):
                 raise WorldError('UNSUPPORTED', '裁定效果不支持')
-            self.world._validate_body(body)
+            self.world._validate_body(body, state=state)
         return decision['effects']
 
     @staticmethod
@@ -300,7 +300,8 @@ class Adjudicator:
 
     def _execute(self, state, db, person_id, intent_id, version, decision, persist):
         proof = self.world._lifecycle_check(db, state)
-        bodies = self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'])
+        bodies = self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'],
+                               state=state)
         if (any(body['action'] in ('start_production','ship_material','military_move','military_supply','military_garrison','military_engage','start_project','continue_project','interrupt_project','share_project_knowledge') for body in bodies)
                 and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='coordinator_scheduler_registration'").fetchone() is not None):
             from .coordinator_scheduler import scoped, activation_row
@@ -381,7 +382,8 @@ class Adjudicator:
                 return receipt
             decision = self._load(db, state, person_id, intent_id, version)
             proof = self.world._lifecycle_check(db, state)
-            self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'])
+            self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'],
+                          state=state)
             # Schema/unsupported faults remain outside the original savepoint business region.
             from .coordinator_scheduler import effect_or_reject
             effects = effect_or_reject(self.world,db,state,person_id,intent_id,execution,
