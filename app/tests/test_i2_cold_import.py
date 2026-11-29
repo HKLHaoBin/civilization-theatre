@@ -130,6 +130,32 @@ class I2ColdImportTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, code)
                 self.assertEqual(db_path.read_bytes(), before)
 
+    def test_legacy_embedded_geography_mutation_uses_first_snapshot_baseline(self):
+        path = self.base / 'legacy-embedded-geography.sqlite'
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        WorldStore(path, scenario_path=scenario_path).initialize()
+        with closing(sqlite3.connect(path)) as db:
+            state = json.loads(db.execute('SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
+            # A small embedded legacy graph isolates the frozen-baseline
+            # contract from the separate 16 MiB geography loan contract.
+            state['_geography'] = {}
+            db.execute('DROP TRIGGER snapshots_no_update')
+            db.execute('UPDATE snapshots SET state=? WHERE seq=1',
+                       (json.dumps(state, ensure_ascii=False, separators=(',', ':'), allow_nan=False),))
+            db.commit()
+        world = WorldStore(path, scenario_path=scenario_path)
+        with self.assertRaises(WorldError) as error:
+            world._mutate(lambda current, db: current['pathology'].__setitem__('open_contacts', 21))
+        self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
+
+    def test_cold_validator_recursion_is_invalid_snapshot(self):
+        path = self.base / 'validator-recursion.sqlite'
+        WorldStore(path).initialize()
+        with patch.object(WorldStore, '_lifecycle_check', side_effect=RecursionError):
+            with self.assertRaises(WorldError) as error:
+                WorldStore(path).initialize()
+        self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+
     def test_split_top_field_precharges_many_member_projection_before_ledger_bypass(self):
         from app import coordinator_scheduler as scheduler
         from app import world as world_module
@@ -163,6 +189,7 @@ class I2ColdImportTests(unittest.TestCase):
             ('duplicate', duplicate.encode('utf-8')),
             ('nonfinite', nonfinite.encode('utf-8')),
             ('surrogate', surrogate.encode('utf-8')),
+            ('malformed', b'{"regions":'),
             ('lone-cr', lone_cr),
         )
         for label, raw in cases:
@@ -195,7 +222,9 @@ class I2ColdImportTests(unittest.TestCase):
         surrogate_regions = copy.deepcopy(regions)
         surrogate_regions['place-0']['i2_surrogate'] = '\ud800'
         surrogate = json.dumps(surrogate_regions, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
-        for label, raw in (('duplicate', duplicate), ('nonfinite', nonfinite), ('surrogate', surrogate)):
+        malformed = '{broken'
+        for label, raw in (('duplicate', duplicate), ('nonfinite', nonfinite),
+                           ('surrogate', surrogate), ('malformed', malformed)):
             with self.subTest(geography=label):
                 target = self.base / f'military-{label}.sqlite'
                 shutil.copyfile(source, target)

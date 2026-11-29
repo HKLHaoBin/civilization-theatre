@@ -89,7 +89,10 @@ def _bootstrap_derived(db, slot, raw, build):
 def _bootstrap_baseline(db, raw):
     # Only private proof readers receive this object. It must never be assigned
     # into a restored state; geography below is deliberately decoded afresh.
-    return _bootstrap_derived(db, 'baseline', raw, lambda: json.loads(raw))
+    try:
+        return _bootstrap_derived(db, 'baseline', raw, lambda: _strict_json_loads(raw))
+    except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
 
 
 def _native_attempt_indexes():
@@ -997,7 +1000,13 @@ def _lc_root_row(db, sql, params=(), *, columns):
 def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True):
     from .coordinator_scheduler import _lifecycle_value_context
     if _lifecycle_value_context.get() is None:
-        return json.loads(db.execute(sql, params).fetchone()[0])
+        row = db.execute(sql, params).fetchone()
+        if row is None:
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
+        try:
+            return _strict_json_loads(row[0])
+        except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
     row = _lc_root_row(db, sql, params, columns=(column,))
     split = _lc_split_top_field(row[0], '_geography') if column == 'state' else None
     if split is not None:
@@ -1755,7 +1764,7 @@ class WorldStore:
                     raw = (DATA / 'geography.json').read_bytes()
                     geography = _strict_json_loads(raw)
                     source_sha256 = source_digest(raw)
-                except (OSError, UnicodeError, ValueError, RecursionError):
+                except (OSError, TypeError, UnicodeError, ValueError, RecursionError, OverflowError):
                     raise WorldError('SOURCE_DRIFT', '地理来源缺失或不是合法JSON') from None
                 config = validate_scenario(config, geography)
                 if source_sha256 != config['geography_sha256']:
@@ -2431,10 +2440,17 @@ class WorldStore:
         legacy_snapshot = '_geography' in state
         if _frozen_baseline is not None:
             baseline = _frozen_baseline
-        elif legacy_snapshot:
-            baseline = state
         elif cold_decode is not None:
             baseline = cold_decode(_lc_root_row(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1', columns=('state',))[0])
+        elif legacy_snapshot:
+            # A legacy state may already own a mutable geography graph. Never
+            # use that post-restore object as the frozen mutation baseline.
+            if _lifecycle_value_context.get() is None:
+                baseline = _bootstrap_baseline(db, db.execute(
+                    'SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
+            else:
+                baseline = _lc_root_json(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+                                         _include_geography=False)
         elif _lifecycle_value_context.get() is None:
             baseline = _bootstrap_baseline(db, db.execute('SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
         else:
@@ -2460,11 +2476,22 @@ class WorldStore:
         owner = _lifecycle_value_context.get()
         if owner is None:
             row = db.execute("SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchone()
-            if row is None or hashlib.sha256(row[0].encode('utf-8')).hexdigest() != row[1]:
+            if row is None:
                 raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
             try:
-                state['_geography'] = _strict_json_loads(row[0])
-            except (TypeError, ValueError, UnicodeError, RecursionError):
+                raw, expected = row
+                if type(raw) is not str or type(expected) is not str:
+                    raise TypeError('存档地理摘要字段类型非法')
+                if hashlib.sha256(raw.encode('utf-8')).hexdigest() != expected:
+                    raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+            except WorldError:
+                raise
+            except (AttributeError, TypeError, UnicodeError, ValueError,
+                    RecursionError, OverflowError):
+                raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符') from None
+            try:
+                state['_geography'] = _strict_json_loads(raw)
+            except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
                 raise WorldError('INVALID_SNAPSHOT', '存档地理JSON非法') from None
         elif _pristine_loan:
             # Only the fresh, proof-local snapshot caller consumes this loan.
@@ -2570,7 +2597,12 @@ class WorldStore:
                     if person_id is not None or execution is not None:
                         self._check_actor_execution(db, state['world_id'], person_id, execution)
                     geo_start = owner.memory.next_ticket
-                    baseline = self._restore_geography(db, state, _return_baseline=True)
+                    # Quote the immutable first snapshot before geography can
+                    # attach a borrowed graph or mutate the current state.
+                    baseline = _lc_root_json(
+                        db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+                        _include_geography=False)
+                    self._restore_geography(db, state, _frozen_baseline=baseline)
                     if _geo_direct or (execution is person_id is _precommit is None and _lc_geo1187_adjudicator_ddl(self, operation, db, owner, state, geo_start)):
                         _lc_geo1133_reserve_dynamic(state, 1, 'root-mutation-direct-containers')
                     elif not _lc_geo1191_card_quote(self, operation, db, state, owner, execution, person_id, _precommit, geo_start):
@@ -5284,11 +5316,16 @@ def _lc_geo_fetch_decode(db, owner, *, strict=False):
     if row is None:
         raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
     raw = row[0]
-    encoded = raw.encode('utf-8')
-    if len(encoded) + _lifecycle_utf8_size(row[1]) != width:
-        raise _LifecycleLiveLimit('geography changed within stable transaction')
-    if hashlib.sha256(encoded).hexdigest() != row[1]:
-        raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+    try:
+        encoded = raw.encode('utf-8')
+        if len(encoded) + _lifecycle_utf8_size(row[1]) != width:
+            raise _LifecycleLiveLimit('geography changed within stable transaction')
+        if hashlib.sha256(encoded).hexdigest() != row[1]:
+            raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+    except (UnicodeError, TypeError, ValueError, RecursionError):
+        if strict:
+            raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
+        raise
     # Only authenticated raw enters the permissive I1 geography decoder. The
     # restore boundary selects the strict decoder without changing I1's direct
     # geography loan domain.
@@ -5600,7 +5637,7 @@ def _lc_cold1136_writer(world, entry):
             yield db
 
 
-def _lc_json_value_end(raw, pos):
+def _lc_json_value_end(raw, pos, owner=None):
     if pos >= len(raw):
         return None
     if raw[pos] == '"':
@@ -5621,7 +5658,10 @@ def _lc_json_value_end(raw, pos):
         while i < len(raw) and raw[i] not in ',} \t\r\n':
             i += 1
         return i if i > pos else None
-    stack = [raw[pos]]
+    # Track only nesting depth. The preflight must not allocate an unmetered
+    # bracket stack proportional to the stored graph; strict JSON decoding
+    # below remains the authority for bracket-type validation.
+    depth = 1
     i = pos + 1
     escaped = False
     in_string = False
@@ -5637,12 +5677,12 @@ def _lc_json_value_end(raw, pos):
         elif char == '"':
             in_string = True
         elif char in '[{':
-            stack.append(char)
+            depth += 1
         elif char in ']}':
-            if not stack or (stack[-1] == '[' and char != ']') or (stack[-1] == '{' and char != '}'):
+            depth -= 1
+            if depth < 0:
                 return None
-            stack.pop()
-            if not stack:
+            if depth == 0:
                 return i + 1
         i += 1
     return None
@@ -5653,6 +5693,8 @@ def _lc_split_top_field(raw, wanted):
     if type(raw) is not str or type(wanted) is not str:
         return None
     length = len(raw)
+    from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_utf8_size
+    owner = _lifecycle_value_context.get()
 
     def string_end(position):
         if position >= length or raw[position] != '"':
@@ -5695,7 +5737,7 @@ def _lc_split_top_field(raw, wanted):
         pos += 1
         while pos < length and raw[pos].isspace():
             pos += 1
-        value_end = _lc_json_value_end(raw, pos)
+        value_end = _lc_json_value_end(raw, pos, owner)
         if value_end is None:
             return None
         pos = value_end
@@ -5712,18 +5754,28 @@ def _lc_split_top_field(raw, wanted):
             break
         return None
 
-    from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_utf8_size
-    owner = _lifecycle_value_context.get()
-    scratch = None
-    if owner is not None:
+    leases = []
+
+    def charge(amount, role):
+        if owner is None:
+            return
         try:
-            size = _lifecycle_utf8_size(raw)
-            scratch = owner.memory.hold(
-                2 * size + 256 * field_count + 8192,
-                'cold1146-top-field-split')
+            leases.append(owner.memory.hold(amount, role))
         except BaseException as error:
             owner.fail(error)
             raise
+
+    size = None
+    if owner is not None:
+        try:
+            size = _lifecycle_utf8_size(raw)
+        except BaseException as error:
+            owner.fail(error)
+            raise
+        # Admit decoded keys, entry tuples, and the entry-list capacity before
+        # the second pass can construct any of them.
+        charge(8192 + 4 * size + 256 * field_count,
+               'cold1146-top-field-entries')
 
     try:
         decoder = json.JSONDecoder()
@@ -5739,6 +5791,9 @@ def _lc_split_top_field(raw, wanted):
                 close = pos
                 break
             entry_start = pos
+            key_end = string_end(pos)
+            if key_end is None:
+                return None
             try:
                 key, pos = decoder.raw_decode(raw, pos)
             except (TypeError, ValueError):
@@ -5753,7 +5808,7 @@ def _lc_split_top_field(raw, wanted):
             while pos < length and raw[pos].isspace():
                 pos += 1
             value_start = pos
-            value_end = _lc_json_value_end(raw, pos)
+            value_end = _lc_json_value_end(raw, pos, owner)
             if value_end is None:
                 return None
             pos = value_end
@@ -5769,11 +5824,27 @@ def _lc_split_top_field(raw, wanted):
                 close = pos
                 break
             return None
-        matches = [i for i, item in enumerate(entries) if item[0] == wanted]
-        if len(matches) != 1:
+        match_count = 0
+        index = None
+        for i, item in enumerate(entries):
+            if item[0] == wanted:
+                match_count += 1
+                index = i
+        if match_count != 1:
             return None
-        index = matches[0]
         _, entry_start, value_start, value_end = entries[index]
+        if len(entries) == 1:
+            projected_size = entry_start + (length - close)
+        elif index == 0:
+            projected_size = entry_start + (length - entries[1][1])
+        elif index == len(entries) - 1:
+            projected_size = entries[index - 1][3] + (length - close)
+        else:
+            projected_size = entries[index - 1][3] + 1 + (length - entries[index + 1][1])
+        # The projected object and extracted value are both materialized by
+        # slicing/concatenation. Charge them before the first slice.
+        charge(8192 + 4 * (projected_size + value_end - value_start),
+               'cold1146-top-field-projection')
         if len(entries) == 1:
             projected = raw[:entry_start] + raw[close:]
         elif index == 0:
@@ -5783,10 +5854,12 @@ def _lc_split_top_field(raw, wanted):
         else:
             projected = (raw[:entries[index - 1][3]] + ','
                          + raw[entries[index + 1][1]:])
+        charge(256, 'cold1146-top-field-result-tuple')
         return projected, raw[value_start:value_end]
     finally:
-        if scratch is not None and not owner.memory.failed:
-            scratch.release()
+        if owner is not None and not owner.memory.failed:
+            for lease in reversed(leases):
+                lease.release()
 
 
 def _lc_cold1136_json(raw, owner, entry):
@@ -5993,6 +6066,9 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
                     world._restore_geography(db, latest, cold_decode=decode)
             entry.check()
             return world._public(latest)
+        except RecursionError:
+            owner.fail()
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON或验证递归过深') from None
         finally:
             _lc_adm1136_budget_context.reset(token)
 

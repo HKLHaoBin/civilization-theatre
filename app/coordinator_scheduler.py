@@ -3844,11 +3844,14 @@ def _c0_open_window_material(world, storage, identity, capsule, material, coordi
         if type(previous_ordinal) is not int or not 0 <= previous_ordinal < MAX_INT:
             unproven()
         ordinal = previous_ordinal+1
-        world._restore_geography(db, state)
+        from .world import _lc_root_json
+        baseline = _lc_root_json(
+            db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+            _include_geography=False)
+        world._restore_geography(db, state, _frozen_baseline=baseline)
         base = state['revision']
         world._advance_state(state, db, world._p04_target(state))
         roster = world._p04_open(state)
-        baseline = json.loads(db.execute('SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
         world._check_frozen_pathology(state, baseline)
         world._check_frozen_p04(state, baseline)
         state['revision'] += 1
