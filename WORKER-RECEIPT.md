@@ -10,7 +10,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Fix/re-review stage: `i7-fix-r3-20261129`; one bounded P2 finding closed
+- Fix/re-review stage: `i7-fix-r4-20261129`; the bounded teardown P2 finding is closed
 
 Delivered files
 - ISSUE7-REAL-SERVICE.md
@@ -60,6 +60,14 @@ R3 fix/re-review checks
 - `git diff --check` — exit 0.
 - This stage made no credential, live/paid, network, model, browser, device, or database calls.
 
+R4 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 15 fake/redacted Issue #7 contract tests passed, including adapter-close failure, gateway-close attempt, worker-stop attempt, original-error preservation, and no-double-close coverage.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 33 synthetic contract tests passed.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, paid, live-service, model, browser, device, or database calls.
+
 Additional bounded checks not used as Issue #7 acceptance
 - `python3 -m unittest -v app.tests.test_web_assets` — exit 1. The unchanged pre-existing observation HTML contract expected the literal `未接入`; the failure is outside this Issue #7 scope and no web observation asset was modified.
 - `python3 -m unittest -v app.tests.test_siwc992_backend` — exit 1 with 2770 synthetic SIWC boundary failures. This was not used for Issue #7 acceptance; the SIWC implementation was not changed in this stage and the failure was not investigated because I1–I6 surfaces are excluded.
@@ -85,6 +93,15 @@ R3 fix/re-review delivery readback
 - `git push -u origin issue/i7` — exit 0; source/tests and receipt delivery were pushed on the same branch.
 - `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; the r3 delivery note was posted and read back before completion.
 - `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL, base/head, OPEN state, and exact remote head were read back after delivery and are recorded in the r3 completion JSON.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
+R4 fix/re-review source delivery readback
+- Fix source/tests commit: `8d9a3c4fe677979596da9313b6604f372fbcedb4`.
+- The source/tests commit contains only `app/actors.py` and `app/tests/test_issue7_contract.py`; prior Issue #7 source and contract surfaces remain unchanged outside this teardown fix.
+- The final receipt update remains documentation-only; existing untracked worker-stage files remain uncommitted.
+- `git push -u origin issue/i7` — exit 0; source/tests commit `8d9a3c4fe677979596da9313b6604f372fbcedb4` was delivered.
+- `git ls-remote origin refs/heads/issue/i7` — exact remote head read back as `8d9a3c4fe677979596da9313b6604f372fbcedb4`.
+- PR #11 update/readback and the documentation-only receipt delivery remain before the required r4 completion relay is written.
 - No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
 
 Prior completion relay blocker (r1)
