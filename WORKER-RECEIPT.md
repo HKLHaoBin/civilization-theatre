@@ -1,11 +1,12 @@
 Issue #6 crisis response, death, and succession — contributor implementation receipt
 
 Stage
-- Relay stage: i6-fix-r1-20261129
-- Child session: local-be429c3b2559670bc8aae9e0ec1587ae42ddcbb3a3d6ab2ba3b9385fb1d60bb6
+- Relay stage: i6-fix-r2-20261129
+- Child session: local-56cc97b4dcbff6eaea919678a4c756bfe011a600de8158f0275f275ea7928062
 - Worktree: D:/Dev/src/civilization-theatre-workers/i6
 - Branch: issue/i6
-- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / e519dea593958ca9c26bdf475d0b05665e517b1c
+- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / a1993e8251829ff30c5449890a7403ea335a0e0d
+- PR base/head read back before delivery: d982ac578113fc9bb74dbdd6422db5831068d5a2 / a1993e8251829ff30c5449890a7403ea335a0e0d
 - Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
 
 Implemented
@@ -29,8 +30,14 @@ R1 fixes
 - Valid succession appointment now recomputes public country_status at the committed revision and records restoration from extinct to active when an office is restored.
 - Added four focused redacted regressions covering death cancellation, timeout/late response, non-opt-in rejection, and succession status restoration.
 
+R2 fixes
+- Succession inheritance now keeps the newly introduced successor's private message map empty at the P09 introduction revision; public artifact references, inheritance records, public transition visibility, and country_status restoration remain in the canonical crisis ledger.
+- Scripted actor fallback now consumes a redacted crisis-response-deliverability flag derived from the current crisis ledger and skips every crisis/command response path for cancelled, timed-out/unknown, dead, terminal, already-responded, or otherwise non-deliverable messages.
+- Provider/custom failure codes are collapsed to the bounded public category PROVIDER_FAILURE before recording; raw provider tokens, prompts, exception details, and arbitrary provider codes do not enter public crisis state.
+- Added focused redacted regressions for empty successor private maps/public inheritance, terminal crisis-message deliverability, fallback suppression, and provider-failure redaction.
+
 Exact validation commands and exits
-- python3 -m unittest app.tests.test_crisis -q — exit 0; 10 tests passed.
+- python3 -m unittest app.tests.test_crisis -q — exit 0; 12 tests passed.
 - python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py — exit 0.
 - ruff check app/tests/test_crisis.py — exit 0.
 - git diff --check — exit 0.
@@ -49,11 +56,12 @@ Assumptions and compatibility boundaries
 - Crisis scenarios require explicit schema 2/3 country definitions plus p04-event-wakeup-v2-lifecycle and p09-lifecycle-v1.
 - Existing P09 death, vacancy, succession, CAS, snapshots, event queue, window, actor-private, provider, and native isolation boundaries remain authoritative.
 - I4/I5 soft contracts are not treated as world-fact authorities.
-- Inheritance carries only durable public artifact references and newly delivered recipient-private copies; no private session, raw command, or secret is copied into public crisis records.
+- Inheritance carries only durable public artifact references and public transition records; no private session, raw command, secret, or successor message-map append is used for former-office artifacts.
 - Existing baseline evidence/hash/toolchain blockers remain open and are not replaced with fabricated success.
 
 Intended files
 - app/world.py
+- app/actors.py
 - app/adjudication.py
 - app/tests/test_crisis.py
 - WORKER-RECEIPT.md
@@ -69,8 +77,9 @@ Not staged by design
 External delivery
 - Initial implementation commit and PR #15 remain the parent delivery recorded above.
 - R1 fix commit: 2590f39c1d2522e5972bea01710972ddf042ff89.
-- `git ls-remote origin refs/heads/issue/i6` read back the exact remote head as 2590f39c1d2522e5972bea01710972ddf042ff89.
+- R2 fix commit: 78905e4cdd0874a0bd731576ce5349db2eaf248f.
+- `git ls-remote origin refs/heads/issue/i6` read back the exact R2 source/test head as 78905e4cdd0874a0bd731576ce5349db2eaf248f.
 - PR URL read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
-- PR delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7260238079.
+- PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
 - No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
