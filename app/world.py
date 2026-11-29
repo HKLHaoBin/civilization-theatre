@@ -649,6 +649,9 @@ def _lc_finish_job(state,job,attempt,response_raw,response,revision):
                 committed_revision=revision,source_ref=source)])
     vacancy['status']=response['status'];job['result']=result
     attempt.update(response_raw=response_raw,response=_lc_copy(response),decision_sha256=decision_sha,status='committed')
+    if pid is not None:
+        _crisis_on_successor(state, request['death_ref']['person_id'], pid,
+                             request['office']['id'], vacancy['id'], revision, source)
     return result
 
 
@@ -691,6 +694,190 @@ def _lc_death_records(state,node,revision):
     if pid in state['_p04']['remaining']:state['_p04']['remaining'][pid]=0
     return death,cancelled
 
+
+def _crisis_optin(state):
+    declaration = state.get('_config', {}).get('crisis_episode')
+    return type(declaration) is dict and declaration.get('version') == 'p10-crisis-episode-v1'
+
+
+def _crisis_public_sync(state):
+    from .crisis import public_projection
+    if '_crisis' in state:
+        state['crisis'] = public_projection(state['_crisis'])
+
+
+def _crisis_allocate(state, kind):
+    crisis = state['_crisis']
+    crisis['ordinal'] += 1
+    raw = f"{crisis['seed']}:{crisis['episode_id']}:{kind}:{crisis['ordinal']}"
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()[:20]
+    return f"crisis-{kind}-{digest}"
+
+
+def _crisis_cause(intent_id, person_id, revision, *, kind='actor_intent'):
+    return dict(kind=kind, intent_id=intent_id, actor_person_id=person_id,
+                at_revision=revision)
+
+
+def _crisis_initial(genesis):
+    from .crisis import crisis_digest, validate_crisis_episode
+    declaration = genesis['_config'].get('crisis_episode')
+    if declaration is None:
+        return None
+    validate_crisis_episode(declaration, genesis['_config']['countries'])
+    country_ids = [country['id'] for country in genesis['countries']]
+    return dict(
+        version=declaration['version'], episode_id=declaration['episode_id'],
+        seed=declaration['seed'], rules_sha256=crisis_digest(declaration),
+        country_ids=country_ids, ordinal=0,
+        country_status={country_id: 'active' for country_id in country_ids},
+        messages=[], commands=[], responses=[], failures=[], artifacts=[],
+        inheritances=[], transitions=[],
+    )
+
+
+def _crisis_check(state, baseline=None):
+    """Validate the crisis overlay without making it lifecycle authority."""
+    from .crisis import CrisisSchemaError, crisis_digest, public_projection, public_record, validate_crisis_episode
+    baseline = state if baseline is None else baseline
+    declared = baseline.get('_config', {}).get('crisis_episode')
+    if declared is None:
+        if any(key in state for key in ('_crisis', 'crisis', '_crisis_payloads')):
+            raise WorldError('FROZEN_CRISIS_EPISODE', '未启用危机的世界不得出现危机状态')
+        return None
+    try:
+        validate_crisis_episode(declared, baseline['_config']['countries'])
+        if state.get('_config', {}).get('crisis_episode') != declared:
+            raise ValueError('crisis declaration drift')
+        ledger = state['_crisis']
+        if type(ledger) is not dict:
+            raise ValueError('crisis ledger')
+        expected = {'version','episode_id','seed','rules_sha256','country_ids','ordinal',
+                    'country_status','messages','commands','responses','failures',
+                    'artifacts','inheritances','transitions'}
+        if (set(ledger) != expected or ledger['version'] != declared['version']
+                or ledger['episode_id'] != declared['episode_id']
+                or ledger['seed'] != declared['seed']
+                or ledger['rules_sha256'] != crisis_digest(declared)
+                or ledger['country_ids'] != [country['id'] for country in state['countries']]
+                or type(ledger['ordinal']) is not int or ledger['ordinal'] < 0):
+            raise ValueError('crisis identity')
+        if (type(ledger['country_status']) is not dict
+                or set(ledger['country_status']) != set(ledger['country_ids'])
+                or any(value not in ('active', 'extinct') for value in ledger['country_status'].values())):
+            raise ValueError('country status')
+        payloads = state.get('_crisis_payloads')
+        if (type(payloads) is not dict
+                or any(type(key) is not str or type(value) is not str
+                       for key, value in payloads.items())):
+            raise ValueError('crisis payload store')
+        for collection in ('messages','commands','responses','failures','artifacts',
+                           'inheritances','transitions'):
+            if type(ledger[collection]) is not list or any(type(record) is not dict for record in ledger[collection]):
+                raise ValueError('crisis collection')
+            ids = [record.get('id') for record in ledger[collection]]
+            if any(type(value) is not str or not value for value in ids) or len(ids) != len(set(ids)):
+                raise ValueError('crisis record identity')
+            for record in ledger[collection]:
+                public_record(record)
+        state['crisis'] = public_projection(ledger)
+        return ledger
+    except (CrisisSchemaError, KeyError, TypeError, ValueError, IndexError, RecursionError):
+        raise WorldError('FROZEN_CRISIS_EPISODE', '危机声明、记录或公共投影与首快照不符') from None
+
+
+def _crisis_on_death(state, death, revision):
+    if '_crisis' not in state:
+        return
+    pid = death['person_id']
+    crisis = state['_crisis']
+    for node in list(state['queue']):
+        if node.get('kind') not in ('crisis_stimulus', 'crisis_deliver'):
+            continue
+        message = next((item for item in crisis['messages'] if item['id'] == node.get('message_id')), None)
+        if message is None or pid not in (message['sender_person_id'], message['recipient_person_id']):
+            continue
+        state['queue'].remove(node)
+        message['status'] = 'cancelled_by_death'
+        message['resolved_revision'] = revision
+        command_id = message.get('command_id')
+        if command_id:
+            command = next((item for item in crisis['commands'] if item['id'] == command_id), None)
+            if command is not None:
+                command['status'] = 'cancelled_by_death'
+                command['resolved_at'] = state['time']
+                command['resolved_revision'] = revision
+        crisis['transitions'].append(dict(
+            id=_crisis_allocate(state, 'cleanup'), kind='crisis_obligation_cancelled',
+            person_id=pid,
+            country_id=next((p['country_id'] for p in state['persons'] if p['id'] == pid), None),
+            office_id=next((p.get('office_id') for p in state['persons'] if p['id'] == pid), None),
+            time=state['time'], revision=revision,
+            cause_ref=dict(kind='death', death_id=death['id'], person_id=pid),
+        ))
+    for command in crisis['commands']:
+        if (pid in (command['issuer_person_id'], command['recipient_person_id'])
+                and command.get('response_id') is None
+                and command['status'] in ('sent', 'delivered')):
+            command['status'] = 'cancelled_by_death'
+            command['resolved_revision'] = revision
+            crisis['transitions'].append(dict(
+                id=_crisis_allocate(state, 'command-cleanup'), kind='crisis_command_cancelled',
+                person_id=pid,
+                country_id=next((p['country_id'] for p in state['persons'] if p['id'] == pid), None),
+                office_id=next((p.get('office_id') for p in state['persons'] if p['id'] == pid), None),
+                time=state['time'], revision=revision,
+                cause_ref=dict(kind='death', death_id=death['id'], person_id=pid),
+            ))
+    for country_id in crisis['country_ids']:
+        active = any(p['country_id'] == country_id and p.get('office_id') is not None
+                     and _lc_active(state, p['id']) for p in state['persons'])
+        previous = crisis['country_status'][country_id]
+        current = 'active' if active else 'extinct'
+        if current != previous:
+            crisis['country_status'][country_id] = current
+            crisis['transitions'].append(dict(
+                id=_crisis_allocate(state, 'country-status'),
+                kind='country_extinct' if current == 'extinct' else 'country_restored',
+                person_id=None, country_id=country_id, office_id=None,
+                time=state['time'], revision=revision,
+                cause_ref=dict(kind='death', death_id=death['id'], person_id=pid),
+            ))
+            if current == 'extinct':
+                WorldStore._event(state, 'crisis_country_extinct', '危机规则记录：该国所有职位均已空缺。', cause_id=death['id'])
+    _crisis_public_sync(state)
+
+
+def _crisis_on_successor(state, former_person_id, successor_person_id, office_id,
+                         vacancy_id, revision, cause_ref):
+    if '_crisis' not in state:
+        return
+    crisis = state['_crisis']
+    artifact_ids = [artifact['id'] for artifact in crisis['artifacts']
+                    if artifact['public'] and artifact['author_person_id'] == former_person_id]
+    crisis['inheritances'].append(dict(
+        id=_crisis_allocate(state, 'inheritance'), vacancy_id=vacancy_id,
+        former_person_id=former_person_id, successor_person_id=successor_person_id,
+        office_id=office_id, artifact_ids=artifact_ids, time=state['time'],
+        revision=revision, cause_ref=cause_ref,
+    ))
+    for artifact_id in artifact_ids:
+        artifact = next(item for item in crisis['artifacts'] if item['id'] == artifact_id)
+        text = state.get('_crisis_payloads', {}).get(artifact['message_id'])
+        if text is None:
+            continue
+        state['_messages'].setdefault(successor_person_id, []).append({
+            'id': f"crisis-artifact-{artifact_id}-{successor_person_id}",
+            'time': state['time'], 'from': artifact['author_person_id'], 'text': text,
+            'crisis_artifact_id': artifact_id, 'inherited': True,
+        })
+    crisis['transitions'].append(dict(
+        id=_crisis_allocate(state, 'inheritance-transition'),
+        kind='public_inheritance_delivered', person_id=successor_person_id,
+        country_id=next((p['country_id'] for p in state['persons'] if p['id'] == successor_person_id), None),
+        office_id=office_id, time=state['time'], revision=revision, cause_ref=cause_ref,
+    ))
+    _crisis_public_sync(state)
 
 
 def _lc_private_base_legacy(read,world_id,pid,base_version):
@@ -2151,6 +2338,31 @@ class WorldStore:
         state['_messages'] = {p['id']: [] for p in persons}
         self._p04_initial(state)
         if _lc_optin(state):state['_lifecycle']=_lc_seed(state)
+        crisis = _crisis_initial(state)
+        if crisis is not None:
+            state['_crisis'] = crisis
+            state['_crisis_payloads'] = {}
+            people = {person['id']: person for person in state['persons']}
+            for stimulus in config['crisis_episode']['stimuli']:
+                sender = people[stimulus['sender_person_id']]
+                recipient = people[stimulus['recipient_person_id']]
+                duration = self._route_seconds(state, sender['location'], recipient['location'])
+                message_id = f"crisis-message-{stimulus['id']}"
+                cause_ref = dict(kind='stimulus', stimulus_id=stimulus['id'],
+                                 message_time=stimulus['at'], source_revision=1)
+                state['_crisis']['messages'].append(dict(
+                    id=message_id, stimulus_id=stimulus['id'],
+                    sender_person_id=sender['id'], recipient_person_id=recipient['id'],
+                    sender_country_id=sender['country_id'], recipient_country_id=recipient['country_id'],
+                    visibility=stimulus['visibility'], status='scheduled',
+                    message_time=stimulus['at'], due_at=stimulus['at'] + duration,
+                    destination=recipient['location'], command_id=None, response_id=None, delivered_at=None,
+                    resolved_revision=None, cause_ref=cause_ref,
+                ))
+                state['_crisis_payloads'][message_id] = stimulus['text']
+                self._schedule(state, stimulus['at'], 'crisis_stimulus',
+                               message_id=message_id, stimulus_id=stimulus['id'])
+            _crisis_public_sync(state)
         self._initial_projects(state)
         self._infect(state, next(place for place in places if place['id'] == 'place-1'), 1)
         self._schedule(state, config['pathology']['contact_offset'], 'contact')
@@ -2264,6 +2476,14 @@ class WorldStore:
         config, ledger = state['_config'], state['ledger']
         if event['kind']=='person_death_due':
             self._lifecycle_death_due(state,event)
+            death = state['_lifecycle']['deaths'][-1]
+            _crisis_on_death(state, death, state['revision'] + 1)
+            return
+        if event['kind'] == 'crisis_stimulus':
+            self._crisis_stimulus_event(state, event)
+            return
+        if event['kind'] == 'crisis_deliver':
+            self._crisis_delivery_event(state, event)
             return
         if state.get('pathology_runtime') == CONTACT_RUNTIME and event['kind'] in ('arrival','shipment','deliver'):
             completed = state.setdefault('_completed_contact_tasks', [])
@@ -2391,12 +2611,16 @@ class WorldStore:
         from .coordinator_scheduler import _lifecycle_value_context
         owner = _lifecycle_value_context.get()
         if owner is not None:owner.reserve(256+128*len(state),'public-result-field-container')
-        return _lc_json(_lc_canonical({k:v for k,v in state.items() if not k.startswith('_')}))
+        visible = {k:v for k,v in state.items() if not k.startswith('_') and k != 'crisis'}
+        if '_crisis' in state:
+            from .crisis import public_projection
+            visible['crisis'] = public_projection(state['_crisis'])
+        return _lc_json(_lc_canonical(visible))
 
     @staticmethod
     def _dynamic_state(state):
         # Static geography is immutable and stored once per world, not per action.
-        return {key: value for key, value in state.items() if key != '_geography'}
+        return {key: value for key, value in state.items() if key not in ('_geography', 'crisis')}
 
     def _encode_state(self, db, state):
         db.execute('CREATE TABLE IF NOT EXISTS world_constants (key TEXT PRIMARY KEY, value TEXT NOT NULL, sha256 TEXT NOT NULL)')
@@ -2425,6 +2649,7 @@ class WorldStore:
         WorldStore._check_frozen_economy(state, baseline)
         WorldStore._check_frozen_military(state, baseline)
         WorldStore._check_frozen_p04(state, baseline)
+        _crisis_check(state, baseline)
         if cold_decode is None:
             WorldStore._lifecycle_check(db,state)
             from .coordinator_scheduler import _p04_native_current
@@ -2555,6 +2780,7 @@ class WorldStore:
                     self._check_frozen_pathology(state, baseline)
                     self._check_frozen_p04(state, baseline)
                     self._check_frozen_economy(state, baseline)
+                    _crisis_check(state, baseline)
                     mutation_token = _world_mutation_scope.set((self, db, execution))
                     try:
                         result = operation(state, db)
@@ -2565,6 +2791,7 @@ class WorldStore:
                         self._check_frozen_p04(state, baseline)
                         self._check_frozen_economy(state, baseline)
                         self._check_frozen_military(state, baseline)
+                        _crisis_check(state, baseline)
                         self._military_accounts(state)
                         if _lc_canonical(self._dynamic_state(state)) != before:
                             state['revision'] += 1
@@ -2617,7 +2844,10 @@ class WorldStore:
             if not valid_physical_attempt(body['physical_attempt']):raise WorldError('INVALID_BODY','非法物理意图锚')
             return
         fields = {'wait':set(), 'investigate':set(), 'send':{'to','text'}, 'travel':{'to'},
-                  'ship':{'to','quantity'}, 'command':{'to','text'}, 'respond':{'command_id','accept'}, 'propose':{'text'}, 'meet':{'to','text'}}
+                  'ship':{'to','quantity'}, 'command':{'to','text'}, 'respond':{'command_id','accept'},
+                  'propose':{'text'}, 'meet':{'to','text'},
+                  'crisis_message':{'to','text','visibility'}, 'crisis_command':{'to','text'},
+                  'crisis_respond':{'message_id','outcome','text'}}
         action = body['action']
         if action not in fields or set(body) != fields[action] | {'action'}:
             raise WorldError('INVALID_BODY', '非法意图字段')
@@ -2627,6 +2857,14 @@ class WorldStore:
             raise WorldError('INVALID_BODY', '粮数必须为正整数')
         if action == 'respond' and type(body['accept']) is not bool:
             raise WorldError('INVALID_BODY', 'accept必须为布尔值')
+        if action == 'crisis_message' and body['visibility'] not in ('recipient', 'public'):
+            raise WorldError('INVALID_BODY', '危机消息可见性必须为recipient或public')
+        if action == 'crisis_respond':
+            from .crisis import CRISIS_OUTCOMES
+            if type(body['message_id']) is not str or not body['message_id'].strip():
+                raise WorldError('INVALID_BODY', '危机消息标识必须为非空字符串')
+            if body['outcome'] not in CRISIS_OUTCOMES:
+                raise WorldError('INVALID_BODY', '危机响应结果不在固定集合内')
 
     def receipt(self, person_id, intent_id):
         self._text(person_id, 'UNKNOWN_PERSON')
@@ -3981,6 +4219,184 @@ class WorldStore:
             result.append(dict(id='military-sight-'+army['id']+'-'+str(state['revision']), time=state['time'], text=text, source='亲见：现场部队'))
         return result
 
+    def _crisis_failure(self, state, kind, code, *, person_id=None, intent_id=None,
+                        message_id=None, cause_ref=None):
+        if '_crisis' not in state:
+            return None
+        if (type(kind) is not str or not kind.strip() or len(kind) > 64
+                or type(code) is not str or not code.strip() or len(code) > 128
+                or type(cause_ref) is not dict):
+            raise WorldError('INVALID_CRISIS_FAILURE', '危机故障引用必须为非空字符串')
+        failure = dict(
+            id=_crisis_allocate(state, 'failure'), kind=kind, code=code,
+            person_id=person_id, intent_id=intent_id, message_id=message_id,
+            time=state['time'], revision=state['revision'] + 1,
+            cause_ref=cause_ref,
+        )
+        state['_crisis']['failures'].append(failure)
+        _crisis_public_sync(state)
+        return failure
+
+    def _crisis_send(self, state, person, intent_id, body, ruling, implemented, action):
+        if '_crisis' not in state:
+            raise WorldError('UNSUPPORTED', '本局未显式启用危机episode')
+        target = self._find(state['persons'], body['to'], 'UNKNOWN_PERSON')
+        if target['id'] == person['id']:
+            raise DomainActionError('INVALID_TARGET', '危机消息须发送给另一实际人物', action)
+        if not _lc_alive(state, target['id']):
+            raise DomainActionError('TARGET_NOT_ALIVE', '目标已经死亡', action)
+        if action in ('crisis_command', 'command') and (
+                person['office'] != 'king' or person['country_id'] != target['country_id']):
+            raise DomainActionError('NOT_AUTHORIZED', '危机命令仍须同国君主向本国其他人物发出', action)
+        self._action_location(state, person, action)
+        self._action_location(state, target, action)
+        duration = self._route_seconds(state, person['location'], target['location'])
+        if not implemented:
+            return dict(implemented=False, authority='accepted' if action in ('crisis_command', 'command') else None)
+        visibility = body.get('visibility', 'recipient')
+        message_id = 'crisis-message-' + intent_id
+        if any(item['id'] == message_id for item in state['_crisis']['messages']):
+            raise WorldError('ID_PAYLOAD_CONFLICT', '危机消息业务ID已被占用')
+        command_id = 'crisis-command-' + intent_id if action in ('crisis_command', 'command') else None
+        cause_ref = _crisis_cause(intent_id, person['id'], state['revision'] + 1)
+        message = dict(
+            id=message_id, stimulus_id=None, sender_person_id=person['id'],
+            recipient_person_id=target['id'], sender_country_id=person['country_id'],
+            recipient_country_id=target['country_id'], visibility=visibility,
+            status='sent', message_time=state['time'], due_at=state['time'] + duration,
+            destination=target['location'], command_id=command_id, response_id=None,
+            delivered_at=None, resolved_revision=None, cause_ref=cause_ref,
+        )
+        state['_crisis']['messages'].append(message)
+        state['_crisis_payloads'][message_id] = body['text']
+        if command_id is not None:
+            command = dict(
+                id=command_id, issuer_person_id=person['id'], recipient_person_id=target['id'],
+                country_id=person['country_id'], authority='accepted', status='sent',
+                command_time=state['time'], delivered_at=None, response_id=None,
+                cause_ref=cause_ref,
+            )
+            state['_crisis']['commands'].append(command)
+            state['_commands'].append(dict(
+                id=command_id, issuer=person['id'], recipient=target['id'],
+                place=target['location'], delivered=False, response=None,
+                restrict=False, crisis_message_id=message_id,
+            ))
+        self._schedule(state, message['due_at'], 'crisis_deliver', message_id=message_id)
+        self._event(state, 'crisis_message_sent', '危机消息已按路线发出；内容不进入公共状态。',
+                    person['id'], cause_id=intent_id)
+        _crisis_public_sync(state)
+        return dict(implemented=True, due=message['due_at'], message_id=message_id,
+                    **({'command_id': command_id} if command_id is not None else {}))
+
+    def _crisis_record_response(self, state, person, intent_id, message, outcome, text, implemented):
+        from .crisis import CRISIS_OUTCOMES
+        if outcome not in CRISIS_OUTCOMES:
+            raise WorldError('INVALID_BODY', '危机响应结果不在固定集合内')
+        if message['recipient_person_id'] != person['id'] or message['status'] not in ('delivered', 'responded'):
+            raise WorldError('CRISIS_MESSAGE_NOT_DELIVERED', '本人尚未收到可回应的危机消息')
+        if message.get('response_id') is not None:
+            raise WorldError('ALREADY_RESPONDED', '该危机消息已回应')
+        if not implemented:
+            return dict(implemented=False, outcome=outcome, message_id=message['id'])
+        response_id = 'crisis-response-' + intent_id
+        response = dict(
+            id=response_id, message_id=message['id'], command_id=message.get('command_id'),
+            actor_person_id=person['id'], outcome=outcome, response_time=state['time'],
+            decision_revision=state['revision'] + 1, visibility='recipient',
+            cause_ref=_crisis_cause(intent_id, person['id'], state['revision'] + 1),
+        )
+        state['_crisis']['responses'].append(response)
+        state['_crisis_payloads'][response_id] = text
+        message['response_id'] = response_id
+        message['status'] = 'responded'
+        message['resolved_revision'] = state['revision'] + 1
+        if message.get('command_id'):
+            crisis_command = next(item for item in state['_crisis']['commands']
+                                  if item['id'] == message['command_id'])
+            crisis_command['response_id'] = response_id
+            crisis_command['status'] = 'accepted' if outcome == 'accepted' else outcome
+            crisis_command['resolved_revision'] = state['revision'] + 1
+            legacy = self._find(state['_commands'], message['command_id'], 'UNKNOWN_COMMAND')
+            legacy['response'] = outcome == 'accepted'
+        self._notice(state, person['id'], '已作出危机回应：' + outcome + '。', '本人回应')
+        self._event(state, 'crisis_response_recorded', '危机回应已记录；原文保持在收件人私有脊柱。',
+                    person['id'], cause_id=intent_id)
+        _crisis_public_sync(state)
+        return dict(implemented=True, response_id=response_id, message_id=message['id'], outcome=outcome)
+
+    def _crisis_stimulus_event(self, state, event):
+        if '_crisis' not in state or set(event) != {'id','seq','at','kind','message_id','stimulus_id'}:
+            raise WorldError('INVALID_CRISIS_STATE', '危机刺激节点不一致')
+        message = self._find(state['_crisis']['messages'], event['message_id'], 'UNKNOWN_CRISIS_MESSAGE')
+        if message['stimulus_id'] != event['stimulus_id'] or message['message_time'] != state['time']:
+            raise WorldError('INVALID_CRISIS_STATE', '危机刺激时间或来源不一致')
+        if message['status'] != 'scheduled':
+            return
+        if not _lc_alive(state, message['sender_person_id']) or not _lc_alive(state, message['recipient_person_id']):
+            message['status'] = 'delivery_refused'
+            message['resolved_revision'] = state['revision'] + 1
+            self._crisis_failure(state, 'delivery', 'ACTOR_DEAD',
+                                 person_id=message['recipient_person_id'], message_id=message['id'],
+                                 cause_ref=message['cause_ref'])
+            _crisis_public_sync(state)
+            return
+        message['status'] = 'sent'
+        self._schedule(state, message['due_at'], 'crisis_deliver', message_id=message['id'])
+        _crisis_public_sync(state)
+
+    def _crisis_delivery_event(self, state, event):
+        if '_crisis' not in state or set(event) != {'id','seq','at','kind','message_id'}:
+            raise WorldError('INVALID_CRISIS_STATE', '危机送达节点不一致')
+        message = self._find(state['_crisis']['messages'], event['message_id'], 'UNKNOWN_CRISIS_MESSAGE')
+        if message['due_at'] != state['time'] or message['status'] not in ('sent', 'scheduled'):
+            if message['status'] in ('delivered', 'responded', 'delivery_refused', 'cancelled_by_death'):
+                return
+            raise WorldError('INVALID_CRISIS_STATE', '危机送达时钟或状态不一致')
+        target = self._find(state['persons'], message['recipient_person_id'], 'UNKNOWN_PERSON')
+        text = state['_crisis_payloads'].get(message['id'])
+        if (not _lc_alive(state, target['id']) or target['location'] != message['destination']
+                or type(text) is not str):
+            message['status'] = 'delivery_refused'
+            message['resolved_revision'] = state['revision'] + 1
+            if message.get('command_id'):
+                command = next(item for item in state['_crisis']['commands'] if item['id'] == message['command_id'])
+                command['status'] = 'delivery_refused'
+                command['resolved_revision'] = state['revision'] + 1
+            self._crisis_failure(state, 'transport', 'DELIVERY_REFUSED',
+                                 person_id=target['id'], message_id=message['id'],
+                                 cause_ref=message['cause_ref'])
+            self._event(state, 'crisis_delivery_refused', '危机信使到达原址但未能完成交付。',
+                        target['id'], cause_id=message['id'])
+            _crisis_public_sync(state)
+            return
+        message['status'] = 'delivered'
+        message['delivered_at'] = state['time']
+        if message.get('command_id'):
+            command = next(item for item in state['_crisis']['commands'] if item['id'] == message['command_id'])
+            command['status'] = 'delivered'
+            command['delivered_at'] = state['time']
+            legacy = self._find(state['_commands'], message['command_id'], 'UNKNOWN_COMMAND')
+            legacy['delivered'] = True
+        private_message = {
+            'id': message['id'], 'time': state['time'], 'from': message['sender_person_id'],
+            'text': text, 'crisis_message_id': message['id'],
+            **({'command_id': message['command_id']} if message.get('command_id') else {}),
+        }
+        state['_messages'][target['id']].append(private_message)
+        if message['visibility'] == 'public':
+            artifact_id = 'crisis-artifact-' + message['id']
+            if not any(item['id'] == artifact_id for item in state['_crisis']['artifacts']):
+                state['_crisis']['artifacts'].append(dict(
+                    id=artifact_id, message_id=message['id'], author_person_id=message['sender_person_id'],
+                    public=True, created_at=state['time'], created_revision=state['revision'] + 1,
+                    content_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest(),
+                    cause_ref=message['cause_ref'],
+                ))
+        self._event(state, 'crisis_message_delivered', '危机消息实际交付；正文仅进入收件人私有脊柱。',
+                    target['id'], cause_id=message['id'])
+        _crisis_public_sync(state)
+
     def _apply_action(self, state, person, intent_id, body, ruling):
         mutation = _world_mutation_scope.get()
         if mutation is not None and mutation[0] is self:
@@ -3990,6 +4406,16 @@ class WorldStore:
         if '_lifecycle' in state and not _lc_active(state,person['id']):raise WorldError('ACTOR_EXECUTION_PERSON_DEAD','人物已亡或无当前任期')
         if action in _LC_ACTIONS:return self._lifecycle_effect(state,person,intent_id,body,ruling)
         implemented = ruling in ('成功','大成功')
+        if action in ('crisis_message', 'crisis_command'):
+            return self._crisis_send(state, person, intent_id, body, ruling, implemented, action)
+        if _crisis_optin(state) and action in ('send', 'command'):
+            return self._crisis_send(state, person, intent_id,
+                                     {**body, **({'visibility': 'recipient'} if action == 'send' else {})},
+                                     ruling, implemented, action)
+        if action == 'crisis_respond':
+            message = self._find(state['_crisis']['messages'], body['message_id'], 'UNKNOWN_CRISIS_MESSAGE')
+            return self._crisis_record_response(state, person, intent_id, message,
+                                                body['outcome'], body['text'], implemented)
         if action in ('military_move', 'military_supply', 'military_garrison', 'military_engage'):
             result = self._military_action(state, person, intent_id, body, implemented)
             self._project_conditions(state, 'military-action:'+intent_id)
@@ -4043,6 +4469,15 @@ class WorldStore:
             return {'implemented':True, 'due':due, 'message_id':message_id, **({'command_id':command_id} if command_id else {})}
         if action == 'respond':
             command = self._find(state['_commands'], body['command_id'], 'UNKNOWN_COMMAND')
+            if command.get('crisis_message_id') is not None:
+                if command['recipient'] != person['id'] or not command['delivered']:
+                    raise WorldError('COMMAND_NOT_DELIVERED', '本人尚未收到这份命令')
+                if person['location'] != command['place']:
+                    raise DomainActionError('NOT_AT_LOCATION', '不在命令执行地点', action)
+                message = self._find(state['_crisis']['messages'], command['crisis_message_id'], 'UNKNOWN_CRISIS_MESSAGE')
+                return self._crisis_record_response(
+                    state, person, intent_id, message,
+                    'accepted' if body['accept'] else 'refused', '', implemented)
             if command['recipient'] != person['id'] or not command['delivered']:
                 raise WorldError('COMMAND_NOT_DELIVERED', '本人尚未收到这份命令')
             if person['location'] != command['place']:
@@ -4550,6 +4985,35 @@ class WorldStore:
             if row is None:
                 raise WorldError('UNKNOWN_SNAPSHOT', '不存在该提交序号')
             return self._public(json.loads(row[0]))
+
+    def crisis_state(self, seq=None):
+        """Read the redacted public crisis ledger at one immutable revision."""
+        snapshot = self.snapshot(seq)
+        return snapshot.get('crisis')
+
+    def record_crisis_failure(self, kind, code, *, person_id=None, intent_id=None,
+                              message_id=None, cause_ref=None, coordinator=None):
+        """Persist a provider/transport failure without accepting private payloads."""
+        if any(value is not None and (type(value) is not str or not value.strip())
+               for value in (person_id, intent_id, message_id)):
+            raise WorldError('INVALID_CRISIS_FAILURE', '危机故障引用标识非法')
+        def change(state, db):
+            if '_crisis' not in state:
+                raise WorldError('UNSUPPORTED', '本局未显式启用危机episode')
+            if person_id is not None:
+                self._find(state['persons'], person_id, 'UNKNOWN_PERSON')
+            if message_id is not None:
+                self._find(state['_crisis']['messages'], message_id, 'UNKNOWN_CRISIS_MESSAGE')
+            from .crisis import public_record
+            public_record(cause_ref)
+            return self._crisis_failure(state, kind, code, person_id=person_id,
+                                        intent_id=intent_id, message_id=message_id,
+                                        cause_ref=cause_ref)
+        parent = self._scoped_coordinator(coordinator)
+        if parent is not None:
+            with self._coordinator_scope(parent):
+                return self._mutate(change)
+        return self._mutate(change)
 
 
 # Diagnostic loaded generation only; no lifecycle or authority semantics change.

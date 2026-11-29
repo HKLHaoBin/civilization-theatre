@@ -287,7 +287,8 @@ class Adjudicator:
             if body.get('action') == 'ship_material':
                 self.world._material_transport_body(body)
                 continue
-            if body.get('action') not in ('wait','investigate','send','travel','ship','command','respond','meet'):
+            if body.get('action') not in ('wait','investigate','send','travel','ship','command','respond','meet',
+                                         'crisis_message','crisis_command','crisis_respond'):
                 raise WorldError('UNSUPPORTED', '裁定效果不支持')
             self.world._validate_body(body)
         return decision['effects']
@@ -489,6 +490,20 @@ class Adjudicator:
                             ('COORDINATOR_EXECUTION_', 'INVALID_COORDINATOR_EXECUTION'))):
                         raise error
                     raise
+                if not isinstance(error, WorldError):
+                    try:
+                        crisis = self.world.crisis_state()
+                        if crisis is not None:
+                            code = getattr(error, 'code', 'PROVIDER_FAILURE')
+                            if type(code) is not str or not code.strip():
+                                code = 'PROVIDER_FAILURE'
+                            self.world.record_crisis_failure(
+                                'provider', code, person_id=person_id, intent_id=intent_id,
+                                cause_ref=dict(kind='provider', intent_id=intent_id,
+                                                actor_person_id=person_id,
+                                                world_revision=self.world.snapshot()['revision']))
+                    except Exception:
+                        pass
                 raise WorldError('ADJUDICATION_FAILED', '裁定流程技术暂停') from None
         self.world.technical_pause('ADJUDICATION_RETRY_EXHAUSTED', execution=execution)
         raise WorldError('ADJUDICATION_FAILED', '裁定流程技术暂停') from None
