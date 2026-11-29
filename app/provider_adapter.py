@@ -122,6 +122,7 @@ class ProviderRouter:
         self._dispatches = 0
         self._dispatch_leases = set()
         self._deferred_resources = []
+        self._retired_adapters = []
         self._retired = False
         self._closed = False
 
@@ -132,6 +133,13 @@ class ProviderRouter:
     def _missing(self, kind):
         raise ProviderFault('REAL_UNCONFIGURED' if self.real
                             else 'PI_PROVIDER_UNAVAILABLE')
+
+    def _route_retired_locked(self, adapter):
+        return any(item is adapter for item in self._retired_adapters)
+
+    def _retire_route_locked(self, adapter):
+        if not self._route_retired_locked(adapter):
+            self._retired_adapters.append(adapter)
 
     def _route(self, kind):
         if self._retired or self._closed:
@@ -144,6 +152,8 @@ class ProviderRouter:
             raise ProviderFault('INVALID_PROVIDER_ROUTE')
         if adapter is None:
             self._missing(kind)
+        if self._route_retired_locked(adapter):
+            raise ProviderFault('PROVIDER_ROUTER_CLOSED')
         return adapter
 
     def _capture(self, kind):
@@ -159,7 +169,8 @@ class ProviderRouter:
         """
         with self._close_lock:
             if (self._retired or self._closed
-                    or generation != self._generation):
+                    or generation != self._generation
+                    or self._route_retired_locked(adapter)):
                 raise ProviderFault('PROVIDER_ROUTER_CLOSED')
             lease = _DispatchLease(self, adapter)
             self._dispatch_leases.add(lease)
@@ -208,20 +219,28 @@ class ProviderRouter:
                 all_adapters = tuple(adapter for adapter in
                                      (self.roles, self.dm_adapter, self.pi)
                                      if adapter is not None)
-                if not any(self._owns_resource(adapter, resource)
-                           for adapter in all_adapters):
+                owned_adapters = tuple(adapter for adapter in all_adapters
+                                       if self._owns_resource(adapter, resource))
+                if not owned_adapters:
                     return 'missing'
                 if self._closed:
                     return 'closed'
+                for adapter in owned_adapters:
+                    # Invalidate the captured route before any successful close
+                    # removes its adapter from cleanup bookkeeping. This fences
+                    # the capture-to-_begin_dispatch gap.
+                    self._retire_route_locked(adapter)
                 leases = tuple(self._dispatch_leases)
                 adapters = tuple(adapter for adapter in self._close_pending
-                                 if self._owns_resource(adapter, resource)
+                                 if any(adapter is owned for owned in owned_adapters)
                                  and not any(lease.adapter is adapter
                                              and lease.state == 'admitted'
                                              for lease in leases)
-                                 and not self._is_deferred_locked(adapter))
+                                             and not self._is_deferred_locked(adapter))
                 if not adapters:
-                    return 'blocked'
+                    blocked = any(any(adapter is owned for owned in owned_adapters)
+                                  for adapter in self._close_pending)
+                    return 'blocked' if blocked else 'closed'
             failures = []
             for adapter in adapters:
                 closer = getattr(adapter, 'close', None)
@@ -243,12 +262,14 @@ class ProviderRouter:
                 if (self._retired and not self._close_pending
                         and self._dispatches == 0):
                     self._closed = True
+                blocked = any(any(adapter is owned for owned in owned_adapters)
+                              for adapter in self._close_pending)
             if failures:
                 primary = failures[0]
                 for cleanup_error in failures[1:]:
                     primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
                 raise primary
-            return 'closed'
+            return 'blocked' if blocked else 'closed'
 
     def _invoke(self, adapter, lease, method, *args):
         target = getattr(adapter, method)

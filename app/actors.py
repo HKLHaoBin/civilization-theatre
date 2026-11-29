@@ -598,12 +598,22 @@ class ActorHost:
             self._provider_cleanup_pending = None
         self._refresh_cleanup_pending()
 
+    def _attempt_cleanup_pending(self):
+        attempt = getattr(self, '_attempt', None)
+        if attempt is None:
+            return False
+        heartbeat = getattr(attempt, 'thread', None)
+        calls = tuple(getattr(attempt, 'calls', ()))
+        return ((heartbeat is not None and heartbeat.is_alive())
+                or any(thread.is_alive() for thread in calls))
+
     def _refresh_cleanup_pending(self):
         self.cleanup_pending = bool(getattr(self, '_provider_cleanup_pending', None)
                                     or getattr(self, '_worker_cleanup_pending', False)
                                     or getattr(self, '_lease_cleanup_pending', False)
                                     or getattr(self, '_pending_threads', ())
-                                    or getattr(self, '_provider_dispatches', 0))
+                                    or getattr(self, '_provider_dispatches', 0)
+                                    or self._attempt_cleanup_pending())
 
     def _stop(self):
         original_error = sys.exc_info()[1]
@@ -847,7 +857,14 @@ class ActorHost:
                         if not lease_released:
                             self._lease_cleanups.append((issuer, permit, attempt))
                         self._lease_cleanup_pending = bool(self._lease_cleanups)
-                        self._pending_threads.extend(t for t in attempt.calls if t.is_alive())
+                        attempt_threads = [
+                            thread for thread in
+                            (getattr(attempt, 'thread', None), *attempt.calls)
+                            if thread is not None and thread.is_alive()]
+                        self._pending_threads.extend(
+                            thread for thread in attempt_threads
+                            if not any(existing is thread for existing in self._pending_threads))
+                        self._attempt = None
                         self._refresh_cleanup_pending()
                         if dispatch is not None and dispatch.attempt is attempt:
                             dispatch.publish(disposition, returned_intent,
@@ -1149,13 +1166,20 @@ class ActorHost:
             if router is not None:
                 cancel = getattr(router, 'close_resource', None)
                 if callable(cancel):
-                    status = cancel(gateway)
+                    try:
+                        status = cancel(gateway)
+                    except BaseException as error:
+                        return error
                     if status in ('closed', 'blocked'):
                         if status == 'closed':
                             self._record_gateway_closed(gateway)
                         return
-            gateway.close()
+            try:
+                gateway.close()
+            except BaseException as error:
+                return error
             self._record_gateway_closed(gateway)
+        return None
 
     def resolve_lifecycle_jobs(self, captured_root):
         """Root worker business, without an actor, inherited session or HTTP API.
@@ -1418,6 +1442,7 @@ class ActorHost:
         self._closing.set()
         if self._closed:
             return
+        cleanup_failures = []
         attempt = self._attempt
         lifecycle = self._lifecycle_active
         if attempt is not None:
@@ -1428,7 +1453,9 @@ class ActorHost:
         elif lifecycle is not None:
             # Root DM holds the pipeline lock, not an actor Attempt. Cancel its
             # ORIGINAL transport before waiting for that lock or any worker.
-            self._cancel_lifecycle(lifecycle[0])
+            cleanup_failure = self._cancel_lifecycle(lifecycle[0])
+            if cleanup_failure is not None:
+                cleanup_failures.append(cleanup_failure)
         with self._lock:
             self._drain_lease_cleanups()
             if self._closed:
@@ -1440,9 +1467,22 @@ class ActorHost:
                     self._worker_request({'op': 'close'}, process, responses)
                     process.wait(timeout=5)
             finally:
-                self._stop()
+                try:
+                    self._stop()
+                except BaseException as error:
+                    if cleanup_failures:
+                        cleanup_failures[0].add_note(
+                            'Cleanup also failed: ' + type(error).__name__)
+                    else:
+                        cleanup_failures.append(error)
                 self._refresh_cleanup_pending()
                 self._closed = not self.cleanup_pending
+        if cleanup_failures:
+            primary = cleanup_failures[0]
+            for cleanup_error in cleanup_failures[1:]:
+                if cleanup_error is not primary:
+                    primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+            raise primary
 
 
 # Diagnostic loaded generation only; no lifecycle or authority semantics change.

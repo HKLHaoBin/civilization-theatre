@@ -547,6 +547,53 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(gateway.role_calls, [])
         self.assertTrue(host._closed)
 
+    def test_router_close_resource_retires_capture_gap_before_adapter_dispatch(self):
+        for kind in ('role', 'dm'):
+            with self.subTest(kind=kind):
+                gateway = _Gateway()
+                adapter = RealProviderAdapter(gateway)
+                router = ProviderRouter('real', roles=adapter, dm=adapter)
+                captured = threading.Event()
+                release = threading.Event()
+                request_errors = []
+                original_capture = router._capture
+
+                def delayed_capture(route):
+                    result = original_capture(route)
+                    captured.set()
+                    if not release.wait(3):
+                        raise AssertionError('synthetic capture gate timed out')
+                    return result
+
+                router._capture = delayed_capture
+
+                def request():
+                    try:
+                        if kind == 'role':
+                            router.role({'synthetic': 'late'}, None)
+                        else:
+                            router.dm({'synthetic': 'late'}, None, 'v')
+                    except BaseException as error:
+                        request_errors.append(error)
+
+                request_thread = threading.Thread(target=request)
+                request_thread.start()
+                try:
+                    self.assertTrue(captured.wait(3))
+                    self.assertEqual(router.close_resource(gateway), 'closed')
+                finally:
+                    release.set()
+                    request_thread.join(3)
+
+                self.assertFalse(request_thread.is_alive())
+                self.assertEqual(len(request_errors), 1)
+                self.assertIsInstance(request_errors[0], ProviderFault)
+                self.assertEqual(request_errors[0].code, 'PROVIDER_ROUTER_CLOSED')
+                self.assertEqual(gateway.role_calls, [])
+                self.assertEqual(gateway.dm_calls, [])
+                router.close()
+                self.assertTrue(router.closed)
+
     def test_router_close_defers_adapter_until_captured_role_or_dm_crosses_boundary(self):
         for kind in ('role', 'dm'):
             with self.subTest(kind=kind):
@@ -714,6 +761,33 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertTrue(router.closed)
         host.close()
         self.assertEqual(gateway.closed, 1)
+
+    def test_lifecycle_router_close_failure_still_runs_common_host_teardown(self):
+        gateway = _Gateway(close_error=RuntimeError('synthetic lifecycle close failure'))
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        worker_stops = []
+        host = _bare_close_host(router=router, gateway=gateway)
+        host._lifecycle_active = (object(), None, gateway)
+        host._stop_worker = lambda: worker_stops.append('worker')
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic lifecycle close failure'):
+            host.close()
+
+        self.assertEqual(worker_stops, ['worker'])
+        self.assertIsNone(host.provider_router)
+        self.assertIsNone(host.real_gateway)
+        self.assertTrue(host._providers_retired)
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        self.assertEqual(host._provider_cleanup_pending, (router, None))
+
+        host._lifecycle_active = None
+        gateway.close_error = None
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertIsNone(host._provider_cleanup_pending)
 
     def test_inflight_direct_dispatch_clears_successful_gateway_pending_cleanup(self):
         gateway = _BlockingGateway()
@@ -1378,6 +1452,55 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertTrue(host._closed)
         self.assertFalse(host.cleanup_pending)
         self.assertEqual(host._pending_threads, [])
+
+    def test_close_keeps_live_attempt_provider_call_pending_until_quiescent(self):
+        entered = threading.Event()
+        release = threading.Event()
+        caller_errors = []
+        attempt = Attempt(None, ExecutionPolicy())
+        host = _bare_close_host(attempt=attempt)
+
+        @contextmanager
+        def actor_scope(captured):
+            self.assertIs(captured, attempt)
+            yield
+
+        host._authority = SimpleNamespace(_actor_attempt=actor_scope)
+
+        def provider_call():
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError('synthetic attempt provider gate timed out')
+            return {'route': 'blocked'}
+
+        def caller():
+            try:
+                attempt.call(host, provider_call)
+            except BaseException as error:
+                caller_errors.append(error)
+
+        caller_thread = threading.Thread(target=caller)
+        caller_thread.start()
+        try:
+            self.assertTrue(entered.wait(3))
+            host.close()
+            self.assertFalse(host._closed)
+            self.assertTrue(host.cleanup_pending)
+
+            host.close()
+            self.assertFalse(host._closed)
+            self.assertTrue(host.cleanup_pending)
+        finally:
+            release.set()
+            caller_thread.join(3)
+
+        self.assertFalse(caller_thread.is_alive())
+        self.assertEqual(len(caller_errors), 1)
+        self.assertIsInstance(caller_errors[0], ActorRunError)
+        host._attempt = None
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
 
 
 class CredentialAndSettingsTests(unittest.TestCase):

@@ -11,7 +11,30 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r9-recovery-20261129`; verifies the already-delivered R9 lifecycle dispatch race fix; independent review remains not started
+- Current replacement fix stage: `i7-fix-r11-20261129`; verifies the R11 lifecycle route-retirement, teardown-failure, and Attempt-pending fixes; independent review remains not started
+
+R11 constrained fix scope and implementation
+- Stage: `i7-fix-r11-20261129`; child session: `local-0eeee8ae748f92dd319fbb6037e15ffe9a3e08e918b241a84fe39f3f5bcd9276`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `0a558530b62eb383be16311a2e4ba9aa1d68b4c1`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` remains the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, or rebase was performed.
+- `ProviderRouter.close_resource()` now retires each resource-owned adapter route before cleanup bookkeeping can remove it. `_route()` and `_begin_dispatch()` reject both fresh and captured dispatches for that retired adapter, closing the capture-to-begin gap without retiring unrelated routes; admitted leases and deferred cleanup remain retryable.
+- `_cancel_lifecycle()` now captures router/gateway cancellation failures, while `ActorHost.close()` still transfers provider ownership, runs worker teardown, records pending owners, refreshes cleanup state, and re-raises the captured cleanup failure with later cleanup failures noted.
+- Cleanup refresh now observes live Attempt heartbeat/provider-call threads. Actor finalization moves any still-live Attempt thread/calls into pending-thread bookkeeping before clearing the active Attempt, so close cannot report completion while provider work remains live.
+- Added three fake/redacted regressions covering delayed role/DM route capture, lifecycle router-close failure with common teardown, and a blocked Attempt.call that keeps close retryable until quiescence.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R11 permitted checks and exits
+- Entry-candidate control run: the three new regressions failed as expected — 4 assertion failures across 3 test methods — before the source fix.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_close_resource_retires_capture_gap_before_adapter_dispatch app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_router_close_failure_still_runs_common_host_teardown app.tests.test_issue7_contract.ProviderRoutingTests.test_close_keeps_live_attempt_provider_call_pending_until_quiescent` — exit 0; 3 focused regressions passed.
+- The three new regressions repeated 25 times — exit 0 on every repetition; 75 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 44 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 62 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+- Delivery readback follows after the source/tests/receipt push; the completion relay remains absent until exact remote head and PR URL verification.
 
 R8 replacement scope and implementation
 - Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
