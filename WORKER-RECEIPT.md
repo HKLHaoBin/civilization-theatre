@@ -1,13 +1,13 @@
 Issue #6 crisis response, death, and succession — contributor implementation receipt
 
 Stage
-- Relay stage: i6-fix-r3-20261129
-- Child session: local-59e3def409cc25be7a88605c05fd52fa2b411a6f074fbba62abf2a35310cf3d0
+- Relay stage: i6-fix-r4-20261129
+- Child session: local-bde26400af6d50f668b4a649e8fb93fc0a04a0730f41a02a332030df55497cf0
 - Worktree: D:/Dev/src/civilization-theatre-workers/i6
 - Branch: issue/i6
-- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65
+- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / 90795eb9297b45cf47cd7fd431d0c48438948043
 - Relay prompt candidate head: a1993e8251829ff30c5449890a7403ea335a0e0d; the preserved checkout already contained the verified R2 commits through f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65.
-- PR base/head read back at R3 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65
+- PR base/head read back at R4 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / 90795eb9297b45cf47cd7fd431d0c48438948043
 - Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
 
 Implemented
@@ -43,7 +43,18 @@ R3 fixes
 - Restored the d982 p04/v1 ProductSession.run()/resume() worker-wait contract, product CLI run/resume commands, and Coordinator/API run/resume delegation.
 - Added focused fake/redacted R3 regressions covering succession public-artifact inheritance with an empty successor map, king/finance/marshal fallback suppression, bounded provider failure projection, actor/coordinator stop sentinels, and ProductSession/CLI run/resume compatibility.
 
+R4 fixes
+- Public adjudication traces now copy crisis_message, crisis_command, and crisis_respond effects into redacted metadata with stable text_sha256 digests; private decision/history storage and internal execution remain unchanged, and Coordinator/API state receives only the redacted trace.
+- Applied one shared crisis opt-in guard at world validation, effect compilation, direct application, and crisis transport boundaries for all three crisis actions. Legacy p04/v1 actions remain unchanged; non-opt-in crisis actions reject as UNSUPPORTED before durable intent staging and do not become an adjudication technical pause.
+- Added send/command to the stable TARGET_NOT_ALIVE and INVALID_TARGET domain-rejection bindings used by opt-in crisis rerouting, preserving registered activation rejection receipts for dead and self targets.
+- Restored the full d982 I3 heartbeat/reopen regression file, including original-permit early retry, post-backoff deadline/no-redispatch, clean stop/join, exact 90-day pause, cold reopen identity, and continuation beyond horizon. The legacy fixture refreshes the checked-in geography source digest without weakening its assertions.
+- Added focused redacted R4 coverage for public trace boundaries, non-opt-in validation/compile/apply/staging/commit behavior, and registered target-error rejection projection.
+
 Exact validation commands and exits
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_issue3_heartbeat_reopen -q — exit 0; 27 tests passed.
+- python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- ruff check app/tests/test_i6_fix_r4.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- git diff --check — exit 0.
 - python3 -m unittest app.tests.test_crisis -q — exit 0; 12 tests passed.
 - python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 -q — exit 0; 19 tests passed.
 - python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py — exit 0.
@@ -79,6 +90,9 @@ Intended files
 - app/server.py
 - app/tests/test_crisis.py
 - app/tests/test_i6_fix_r3.py
+- app/coordinator_scheduler.py
+- app/tests/test_i6_fix_r4.py
+- app/tests/test_issue3_heartbeat_reopen.py
 - WORKER-RECEIPT.md
 
 Not staged by design
@@ -90,6 +104,9 @@ Not staged by design
 - WORKER-STAGE-i6-fix-r2.log
 - WORKER-STAGE-i6-fix-r3.log
 - .worker-stage-i6-fix-r3.json
+- .worker-stage-i6-fix-r4.json
+- WORKER-FIX-PROMPT-R4.md
+- WORKER-STAGE-i6-fix-r4.log
 - .worker-stage-i6-r1.json
 - .worker-stage-i6-fix-r2.json
 - Any cache, scratch, credential, environment, database, or build output.
@@ -103,5 +120,6 @@ External delivery
 - PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
 - R3 source/test commit: be9360fa773b5db151c5926b9b6e5d03ef48759b.
 - R3 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7262552070.
+- R4 source/test commit, remote head, and delivery comment are recorded below only after push/readback; no receipt value is asserted before external verification.
 - No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.

@@ -2,7 +2,8 @@
 from contextlib import closing, contextmanager
 import json
 import sqlite3
-from .world import WorldError, _json, _history_cover
+from .crisis import crisis_digest
+from .world import WorldError, _crisis_optin, _history_cover, _json
 
 
 def activation_api(method):
@@ -23,6 +24,23 @@ _PUBLIC_PROVIDER_FAILURE_CODE = 'PROVIDER_FAILURE'
 def _safe_provider_failure_code(_error):
     """Collapse provider-controlled diagnostics to one public category."""
     return _PUBLIC_PROVIDER_FAILURE_CODE
+
+
+_CRISIS_TRACE_ACTIONS = frozenset(('crisis_message', 'crisis_command', 'crisis_respond'))
+
+
+def _public_trace_effect(effect):
+    """Keep crisis action metadata public without exposing its private text."""
+    if type(effect) is not dict or effect.get('action') not in _CRISIS_TRACE_ACTIONS:
+        return effect
+    public = dict(effect)
+    if 'text' in public:
+        public['text_sha256'] = crisis_digest(public.pop('text'))
+    return public
+
+
+def _public_trace_effects(effects):
+    return [_public_trace_effect(effect) for effect in effects]
 
 
 class Adjudicator:
@@ -77,9 +95,15 @@ class Adjudicator:
                 for version, data, visible in decisions:
                     decision = json.loads(data)
                     status = 'committed' if version == committed_version else 'superseded' if version != decisions[-1][0] else 'stale' if decision['base_revision'] != revision else 'draft'
-                    proposal['decisions'].append(dict(version=version, recorded_revision=visible, **{k:decision[k] for k in ('base_revision','ruling','reason','goal','costs','benefits','effects')}, status=status))
+                    proposal['decisions'].append(dict(version=version, recorded_revision=visible,
+                        base_revision=decision['base_revision'], ruling=decision['ruling'],
+                        reason=decision['reason'], goal=decision['goal'], costs=decision['costs'],
+                        benefits=decision['benefits'], effects=_public_trace_effects(decision['effects']),
+                        status=status))
                 if committed_version is not None:
-                    committed = dict(decision_version=committed_version, revision=anchor[1], time=receipt['time'], effects=receipt['effect']['effects'], resource_changes=[], tasks=[])
+                    committed = dict(decision_version=committed_version, revision=anchor[1], time=receipt['time'],
+                                     effects=_public_trace_effects(receipt['effect']['effects']),
+                                     resource_changes=[], tasks=[])
                     pair = {r[0]:json.loads(r[1]) for r in db.execute('SELECT seq,state FROM snapshots WHERE seq IN (?,?)', (anchor[1]-1,anchor[1]))}
                     before, after = pair.get(anchor[1]-1), pair.get(anchor[1])
                     if before is not None and after is not None:
@@ -372,6 +396,7 @@ class Adjudicator:
         self._identity(person_id, intent_id)
         if type(version) is not int or version < 1:
             raise WorldError('INVALID_DECISION_VERSION', '裁定版本必须为正整数')
+        crisis_optin_rejection = [False]
         def apply(state, db):
             self._bound_proposal(db, state, person_id, intent_id, execution)
             from .coordinator_scheduler import rejected_result
@@ -387,6 +412,10 @@ class Adjudicator:
                     raise WorldError('ALREADY_COMMITTED', '已按其他版本提交')
                 return receipt
             decision = self._load(db, state, person_id, intent_id, version)
+            crisis_optin_rejection[0] = (
+                not _crisis_optin(state)
+                and any(effect.get('action') in _CRISIS_TRACE_ACTIONS
+                        for effect in decision['effects']))
             proof = self.world._lifecycle_check(db, state)
             self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'],
                           state=state)
@@ -409,6 +438,8 @@ class Adjudicator:
             return self.world._mutate(apply, execution=execution, person_id=person_id)
         except WorldError as error:
             if error.code == 'UNSUPPORTED':
+                if crisis_optin_rejection[0]:
+                    raise
                 self.world.technical_pause('ADJUDICATION_UNSUPPORTED', execution=execution)
                 raise WorldError('ADJUDICATION_UNSUPPORTED', '后果执行能力未实现，整局技术暂停') from None
             raise

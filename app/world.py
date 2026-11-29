@@ -700,6 +700,14 @@ def _crisis_optin(state):
     return type(declaration) is dict and declaration.get('version') == 'p10-crisis-episode-v1'
 
 
+_CRISIS_ACTIONS = frozenset(('crisis_message', 'crisis_command', 'crisis_respond'))
+
+
+def _require_crisis_optin(state, action):
+    if action in _CRISIS_ACTIONS and not _crisis_optin(state):
+        raise WorldError('UNSUPPORTED', '本局未显式启用危机episode')
+
+
 def _crisis_public_sync(state):
     from .crisis import public_projection
     if '_crisis' in state:
@@ -2945,6 +2953,8 @@ class WorldStore:
         action = body['action']
         if action not in fields or set(body) != fields[action] | {'action'}:
             raise WorldError('INVALID_BODY', '非法意图字段')
+        if state is not None:
+            _require_crisis_optin(state, action)
         for key in fields[action] - {'quantity','accept'}:
             self._text(body[key])
         if action == 'ship' and (type(body['quantity']) is not int or body['quantity'] < 1):
@@ -2955,8 +2965,6 @@ class WorldStore:
             raise WorldError('INVALID_BODY', '危机消息可见性必须为recipient或public')
         if action == 'crisis_respond':
             from .crisis import CRISIS_OUTCOMES
-            if state is not None and not _crisis_optin(state):
-                raise WorldError('UNSUPPORTED', '本局未显式启用危机episode')
             if type(body['message_id']) is not str or not body['message_id'].strip():
                 raise WorldError('INVALID_BODY', '危机消息标识必须为非空字符串')
             if body['outcome'] not in CRISIS_OUTCOMES:
@@ -4338,6 +4346,7 @@ class WorldStore:
         return failure
 
     def _crisis_send(self, state, person, intent_id, body, ruling, implemented, action):
+        _require_crisis_optin(state, action)
         if '_crisis' not in state:
             raise WorldError('UNSUPPORTED', '本局未显式启用危机episode')
         target = self._find(state['persons'], body['to'], 'UNKNOWN_PERSON')
@@ -4557,6 +4566,7 @@ class WorldStore:
             from .coordinator_scheduler import parent_intent
             self._check_scheduler_role(mutation[1], person['id'], parent_intent(self,mutation[1],person['id'],intent_id), mutation[2])
         action = body['action']
+        _require_crisis_optin(state, action)
         if '_lifecycle' in state and not _lc_active(state,person['id']):raise WorldError('ACTOR_EXECUTION_PERSON_DEAD','人物已亡或无当前任期')
         if action in _LC_ACTIONS:return self._lifecycle_effect(state,person,intent_id,body,ruling)
         implemented = ruling in ('成功','大成功')
