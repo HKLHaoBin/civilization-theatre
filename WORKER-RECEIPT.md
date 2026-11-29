@@ -59,6 +59,55 @@ Blockers and unverified layers
 - The parallel release test run was not stable under concurrent native evidence fixtures; the serial release run passed all 5 unit and 5 integration tests.
 - Completion relay JSON was not written: HERMES_COMPLETION_RELAY_STAGE_ID and HERMES_COMPLETION_RELAY_COMPLETION_FILE were absent, so the required stage_id could not be populated without fabrication. The fallback JSON path remains absent.
 
+External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.
+
+Issue #3 contributor implementation receipt — I3 heartbeat renewal and 90-day reopen
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i3
+- Branch: issue/i3
+- Base/head at entry: d61844164ea34eb42dc5b99c7cb72ef1d97c6b3a
+- Issue: https://github.com/HKLHaoBin/civilization-theatre/issues/3
+- Stage: i3-implementation-r1-20261129
+- Child session: local-abb72bd06b4c552a2b71c912de51636c2554954186bd44491a17f4945b3d5333
+
+I1 boundary consumed
+- The merged I1 boundary remains the Rust Windows AppContainer/Job launcher and JSON receipt in native/isolation-runtime.
+- No Python thread/token isolation replacement was added.
+- No native runtime source was changed in this stage; I1's native validation remains the inherited d618441 candidate evidence.
+
+Implemented
+- Heartbeat storage_retry now has an opt-in heartbeat-only post-backoff guard callback.
+- Actor heartbeat renewal rechecks the original Attempt after each retry backoff, preserving the original permit and deadline and preventing a late redispatch.
+- Coordinator heartbeat renewal uses the same original permit, preserves the first failure, handles stop during retry backoff without converting normal shutdown into a failure, and joins its maintenance thread.
+- Coordinator exposes named run/resume entry points over the existing start(continuous=True) path.
+- ProductSession exposes step/run/resume through the same Coordinator/world/actor owner path; default step behavior is preserved.
+- Product CLI adds explicit run and resume commands without changing init/read/step/serve defaults.
+- Server /api/control run/resume routes through the named Coordinator methods.
+- Added focused local tests for early retry success, original-permit identity, post-backoff deadline/no-redispatch, clean stop/join, exact 90-day horizon pause, same-world cold reopen, and continuation beyond the horizon.
+
+Intended files
+- app/actor_execution.py
+- app/coordinator_execution.py
+- app/product_cli.py
+- app/server.py
+- app/tests/test_issue3_heartbeat_reopen.py
+- WORKER-RECEIPT.md
+
+Inherited/unrelated files preserved and not staged by design
+- WORKER-PROMPT-R1.md
+- WORKER-STAGE-i3-r1.log
+
+Validation commands and exits
+- python3 -m py_compile app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_issue3_heartbeat_reopen.py — exit 0
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_issue3_heartbeat_reopen — exit 0; 4 tests passed
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_issue3_heartbeat_reopen app.tests.test_server.ServerTests.test_continuous_run_stops_at_horizon app.tests.test_server.ServerTests.test_step_runs_a_bounded_actor_window_then_pauses — exit 0; 6 tests passed
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_actor_execution.ActorExecutionTests.test_heartbeat_renews_real_lease_while_request_holds_pipeline_lock app.tests.test_actor_execution.ActorExecutionTests.test_renew_busy_retries_original_permit_without_new_acquisition app.tests.test_actor_failure_scope.ActorFailureScopeTests.test_private_retry_backoff_rechecks_original_attempt_before_busy_exit app.tests.test_coordinator_parent_acceptance.ParentAcceptance.test_root_maintenance_independent_of_pipeline_lock_and_readonly_host — exit 0; 4 tests passed
+- git diff --check — exit 0
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_actor_execution app.tests.test_actor_failure_scope app.tests.test_coordinator_execution app.tests.test_server — exit 1; 68 tests executed, 18 errors. The failing layers are existing modern lifecycle/material-budget paths and provider/product setup paths, not the focused I3 selectors.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_product_entry950 — exit 1; ProductSession tests are blocked before execution because generation-manifest.json is absent from this I1-base worktree.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_production_loop_v1.ProductionLoopTests.test_B_real_ninety_day_hold_resume_once app.tests.test_coordinator_windows.CoordinatorWindowTests.test_new_worldstore_and_deferred_host_can_recover_only_original_private_file app.tests.test_coordinator_windows.CoordinatorWindowTests.test_next_is_readonly_and_returns_first_pending_without_claim app.tests.test_coordinator_windows.CoordinatorWindowTests.test_complete_requires_every_terminal_private_closed_and_preserves_queue — exit 1; 2 focused scheduler/90-day cases hit the existing _LifecycleLiveLimit 16 MiB material boundary, while the cold-reopen and read-only-window cases passed.
+
 - External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.
 
 Issue #5 material-chain worker receipt — implementation stage
@@ -101,3 +150,52 @@ Intended I5 files
 - app/tests/test_issue5_cross_chain_v1.py
 - app/coordinator_scheduler.py
 - WORKER-RECEIPT.md
+
+Issue #5 integration-fix worker receipt — R1
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i5
+- Branch: issue/i5
+- Required integrated base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- Candidate head before integration: 030e0fc57cd7c877f683d6e880030c3ac64a8018
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/14
+- Stage: i5-fix-integration-r1-20261129
+- Child session: local-64d728c535a110b4440d73565418e095e01ae332ad1f257427e6b33ebeee5826
+- Independent findings: C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr14-review-findings-r1.md
+
+Integration and conflict resolution
+- Verified the worktree root, branch, status, candidate head, and exact d982 base before the merge.
+- Ran `git merge --no-ff --no-edit d982ac578113fc9bb74dbdd6422db5831068d5a2` — exit 1 because the historical WORKER-RECEIPT.md had one content conflict; no source conflict occurred in the I3 or I5 implementation files.
+- Resolved the receipt conflict by retaining the historical I1, I3, and I5 sections and appending this integration-stage record. No source feature was selected away.
+- Preserved I3's `_StorageRetryStopped` heartbeat-only path in app/actor_execution.py. A stop during EXECUTION_STORAGE_BUSY retry backoff now exits the maintenance loop cleanly instead of recording execution failure; the restored app/tests/test_issue3_heartbeat_reopen.py regression test remains present.
+- Preserved I3's CoordinatorAttempt maintenance behavior in app/coordinator_execution.py and the named Coordinator run/resume methods and server routes in app/server.py.
+- Preserved ProductSession.run()/resume() and product_cli run/resume subcommands in app/product_cli.py as public contracts; they continue through the existing Coordinator/world/actor path.
+- Preserved the I5 cross-chain implementation in app/material_chain.py, app/tests/test_issue5_cross_chain_v1.py, and the finite 64 MiB app/coordinator_scheduler.py lifecycle bound.
+- Added app/tests/test_issue5_i3_compatibility.py with focused stop-during-backoff, ProductSession run/resume, and product_cli run/resume compatibility coverage. The ProductSession/CLI tests use fakes and do not initialize a product world.
+
+Validation commands and exits for this integration stage
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m py_compile app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_issue5_i3_compatibility.py app/material_chain.py app/tests/test_issue5_cross_chain_v1.py app/coordinator_scheduler.py — exit 0
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_issue3_heartbeat_reopen app.tests.test_issue5_i3_compatibility app.tests.test_issue5_cross_chain_v1 — exit 0; 11 tests passed in 51.659 seconds
+- git diff --check — exit 0 after resolving the receipt conflict and staging the intended files
+
+Unverified layers and blockers for this integration stage
+- Independent review found the two blocking regressions; no independent re-review or self-review was performed after this fix. Review status remains not-started.
+- No merge to main, CI, device, browser, VM, release, native rebuild, model, paid, credential, or live service acceptance was run or claimed.
+- ProductSession/CLI compatibility was verified with focused public-surface fakes, not a real product-world initialization or registered scheduler run.
+- The existing I5 registered mixed-authority execution remains unverified because the prior implementation receipt records EXECUTION_STORAGE_BUSY in the registered Coordinator/ActorHost path; no broad suite was substituted for that missing acceptance.
+- Existing out-of-scope marker regressions and other prior I5 blockers remain unchanged.
+- Local focused cross-chain tests use temporary local SQLite fixtures only; no external database or network service was used.
+
+Intended files in this integration commit
+- app/actor_execution.py
+- app/coordinator_execution.py
+- app/product_cli.py
+- app/server.py
+- app/tests/test_issue3_heartbeat_reopen.py
+- app/tests/test_issue5_i3_compatibility.py
+- app/material_chain.py
+- app/tests/test_issue5_cross_chain_v1.py
+- app/coordinator_scheduler.py
+- WORKER-RECEIPT.md
+
+The required stage JSON is written only after verified commit, push, exact remote-head readback, and PR readback.

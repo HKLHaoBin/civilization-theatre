@@ -211,6 +211,14 @@ class Coordinator:
         with self._preparation_scope(self._owner_attempt, check_exit=False), self._entry_lock(self.lock):
             return self._start_bounded(continuous)
 
+    def run(self):
+        """Start the continuous coordinator loop through the captured owner."""
+        return self.start(continuous=True)
+
+    def resume(self):
+        """Resume the same world/owner path; never acquires a replacement root."""
+        return self.run()
+
     def _start_bounded(self,continuous=False):
         with self.lock:
             if self._closed.is_set():
@@ -586,8 +594,8 @@ def make_server(world,actors,port=17431, *, coordinator=None):
                         raise RequestError(400,'INVALID_CONTROL','未知控制动作')
                     if body['action']=='pause': self.reply(200,coordinator.pause())
                     elif body['action']=='step': self.reply(202,coordinator.start())
-                    elif body['action']=='run': self.reply(202,coordinator.start(continuous=True))
-                    elif body['action']=='resume': self.reply(200,coordinator.start(continuous=True))
+                    elif body['action']=='run': self.reply(202,coordinator.run())
+                    elif body['action']=='resume': self.reply(200,coordinator.resume())
                     else: raise RequestError(409,'NOT_READY','连续运行尚未就绪')
                 elif self.path=='/api/card':
                     changes=body.get('changes')
