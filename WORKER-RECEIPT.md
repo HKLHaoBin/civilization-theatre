@@ -11,7 +11,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r9-20261129`; implements only the supplied lifecycle dispatch race; independent review remains not started
+- Current replacement fix stage: `i7-fix-r9-recovery-20261129`; verifies the already-delivered R9 lifecycle dispatch race fix; independent review remains not started
 
 R8 replacement scope and implementation
 - Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
@@ -64,6 +64,20 @@ R9 delivery readback
 - `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7262288624` — exit 0; exact R9 comment body and URL were read back.
 - `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `cf74c87a5958be87af06c0524154a94198cc3d2d`.
 - This receipt update is the documentation-only follow-up to the verified source delivery. The final remote head after this receipt update is read back separately and is bound only in the required R9 completion JSON; review remains `not-started` and no merge was performed.
+
+R9 recovery scope and validation
+- Stage: `i7-fix-r9-recovery-20261129`; child session: `local-533158ef5d18c0eebe03dea50645f4c2ad8c891b12523a121a0de31051291fa1`.
+- Recovery entry verification found local `HEAD` and `origin/issue/i7` already at `0263db36d2e52b86f34a24559b28d50544a8ad0e`, rather than the supplied pre-recovery `023e3e842ca2b7db6a1f42fb83add0b157fb657c`. `git diff` was empty; the named `app/actors.py` and `app/tests/test_issue7_contract.py` changes were already delivered in `cf74c87a5958be87af06c0524154a94198cc3d2d`, and the prior receipt follow-up was already in `0263db3`. No reset, clean, discard, stash, overwrite, merge, or rebase was performed. All existing untracked diagnostic, prompt, log, and completion files were preserved.
+- The existing R9 source is correct as-is: `resolve_lifecycle_jobs()` captures the gateway generation with `_provider_binding_snapshot()` and dispatches DM through `_dispatch_real_gateway()`. That helper rechecks gateway identity, generation, closing/closed/retired state, and increments the active-dispatch count under `_worker_lock` before `gateway.dm()`. Provider retirement increments the generation before clearing ownership, so a concurrent close rejects the lifecycle call with existing `ACTOR_EXECUTION_CANCELLED` semantics before retired DM I/O; no cleanup-pending state is created for a dispatch that never started.
+- The focused fake/redacted race remains deterministic: it pauses after lifecycle preparation, starts close, waits for the gateway retirement marker, then releases the lifecycle caller and proves that no DM call reaches the retired gateway while close completes and cleanup returns to false.
+- No application or test rewrite was necessary during recovery; the already-delivered source/test candidate was validated without changing prior I7/I3 behavior. No credential, token, cookie, private log, database, live/paid provider, network service, model, browser, device, or CI call was made.
+
+R9 recovery permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch` repeated 25 times — exit 0 on every repetition; 25 passed, 0 failed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 36 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py && node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
