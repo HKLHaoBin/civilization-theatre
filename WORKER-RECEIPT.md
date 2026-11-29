@@ -1,62 +1,69 @@
-Issue #1 native isolation runtime worker receipt — R1 fix stage
+Issue #2 bounded cold start and world import — contributor stage
 
 Worktree
-- Root: D:/Dev/src/civilization-theatre-workers/i1
-- Branch: issue/i1
-- Base HEAD at entry: 3126c4544a33a5561e7785be94a3f699f388a14e
-- Scope: native Windows AppContainer runtime only
+- Root: D:/Dev/src/civilization-theatre-workers/i2
+- Branch: issue/i2
+- Base HEAD at entry: d61844164ea34eb42dc5b99c7cb72ef1d97c6b3a
+- Issue: https://github.com/HKLHaoBin/civilization-theatre/issues/2
+- Stage: i2-implementation-r1-20261129
 
-Inherited state preserved
-- The inherited .gitignore change native/isolation-runtime/target/ was preserved.
-- The complete inherited native/isolation-runtime tree was inspected before edits.
-- Preserved and left uncommitted: native/isolation-runtime/.probe/cmd.exe, .probe/marker.txt, src/bin/official_probe.rs, and all native/isolation-runtime/target/ outputs.
-- Preserved and left uncommitted: WORKER-HANDOFF.md, WORKER-PROMPT.md, WORKER-STAGE-PROMPT.md, WORKER-STAGE-i1.log, and WORKER-STAGE-i1-r2.log.
-- No reset, clean, delete, overwrite, or history rewrite was used.
+Prerequisites read before editing
+- D:/Dev/src/civilization-theatre/handoffs/issue-2-cold-start-world-import.md
+- C:/Users/We3q/AppData/Local/hermes/cursor-imports/global-instructions/AGENTS.md
+- native/isolation-runtime/README.md
+- inherited I1 WORKER-RECEIPT.md
 
-Implemented in the staged candidate
-- Ephemeral AppContainer profile/SID creation, token identity verification, and profile cleanup.
-- Canonical workspace/program containment, reparse-component rejection, final-path identity receipts, and hard-link rejection.
-- Trusted path handles held while temporary ACLs are changed and restored.
-- ACL ledger capture/restore, descendant snapshot/removal for inheritable directory grants, explicit AppContainer allow entries, and deny-entry construction that preserves the existing non-AppContainer DACL.
-- Same-workspace ACL mutation serialization with a named mutex, canonical relative-path handling, and hard-link/reparse containment.
-- Outer Job configuration with active-process bound, kill-on-close, unhandled-exception handling, descendant accounting, and cleanup guard.
-- R1 cleanup hardening: mutable ACLs require a captured non-null DACL baseline; abandoned workspace mutex acquisition fails closed; process termination failures propagate and block ACL/profile/custody cleanup until the tree is proven quiescent.
-- Cleanup failures now produce a `failed` receipt and nonzero CLI exit; the handle ledger counts only successful `CloseHandle` calls and reports outstanding handles truthfully.
-- Normal, abnormal, timeout, and inherited-child cleanup receipts with process identity, Job counts, custody state, ACL state, and handle ledger.
-- Native SQLite fixture proving allowed access and denied access from the same restricted AppContainer process identity.
-- Trusted program access-root rejection contract.
+Implemented
+- Canonical-LF source-byte hashing for Windows CRLF/LF geography identity, with unsupported lone carriage-return rejection.
+- Strict scenario identity validation across country, place, office, person, and person-name namespaces; local person locations remain bounded to the owning country's places.
+- Cold restore reuses the first immutable decoded state instead of reparsing the same snapshot; legacy full-geography snapshots are split without materializing the large geography value during top-level scanning.
+- Cold stored-JSON validation now rejects duplicate keys, non-finite constants, invalid builtin shapes, and escaped lone surrogates with INVALID_SNAPSHOT.
+- Cold/world JSON allocation paths preserve the existing 16 MiB live-account and 1 MiB row boundaries while avoiding duplicate graph scratch for already-accounted projections.
+- Mutation root prepayment excludes the separately paid static geography graph; legacy restore avoids reparsing full geography for frozen-baseline checks.
+- Added focused I2 tests for source canonicalization, namespace collision, duplicate loader/restore keys, rollback atomicity, live-account poisoning/no sibling admission/no renewal, and four-country cold readback.
 
 Exact validation commands and exits
-- cargo fmt --all -- --check — exit 0
-- cargo check --locked --all-targets — exit 0
-- cargo test --locked --all-targets -- --nocapture — exit 0; 5 focused unit tests and 5 integration tests passed
-- cargo test --locked --release --all-targets -- --nocapture — first parallel run exit 101 on a transient SQLite fixture timeout under concurrent native evidence tests; rerun exit 0 with 5 focused unit tests and 5 integration tests passed
-- cargo test --locked --release --all-targets -- --nocapture --test-threads=1 — exit 0; 5 focused unit tests and 5 integration tests passed
-- git diff --check — exit 0
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest app.tests.test_i2_cold_import — exit 0; 6 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest app.tests.test_scenario — exit 0; 20 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest app.tests.test_world — exit 0; 13 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest app.tests.test_world.WorldTests.test_13_original_full_geography_saves_remain_readable — exit 0.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest app.tests.test_world.WorldTests.test_03_ninety_days_food_conservation_and_extension — exit 0.
+- python3 -B AST parse check for app/world.py, app/coordinator_scheduler.py, app/scenario.py, app/tests/test_scenario.py, and app/tests/test_i2_cold_import.py — exit 0.
+- git diff --check — exit 0.
+- Direct _LifecycleLiveLedger under-cap/over-cap poison probe — exit 0; over-cap refusal poisoned the ledger and sibling/renewal holds were refused.
 
-Staged intended files
-- .gitignore
-- native/isolation-runtime/Cargo.lock
-- native/isolation-runtime/Cargo.toml
-- native/isolation-runtime/README.md
-- native/isolation-runtime/src/bin/sqlite-fixture.rs
-- native/isolation-runtime/src/lib.rs
-- native/isolation-runtime/src/main.rs
-- native/isolation-runtime/tests/runtime_evidence.rs
+Acceptance evidence covered
+- Iron-4 opening: revision 1, time 0, four countries, snapshot(1) readback equal to the opening state, and canonical scenario digest.
+- Repeated formal iron-4/iron-5/iron-6 openings: explicit people/offices/resources and disjoint world IDs; scenario test exit 0.
+- Unicode: Chinese, non-BMP, combining, and escaped-surrogate loader/new-world/explicit-restore cases; scenario test exit 0.
+- Strict loader/restore boundaries: duplicate keys, non-finite values, malformed fields, lone surrogates, and no-partial-world checks.
+- Rollback: injected mutation exception left the SQLite file bytes and snapshot unchanged.
+- Live-account: under-cap admission, over-cap refusal, poison latch, no sibling admission, and no renewal.
+- Original full-geography saves remain readable and first post-restore mutation writes a geography-free dynamic snapshot; world test exit 0.
+
+Unverified layers and blockers
+- Native AppContainer/LPAC, trusted-path, Job, shutdown, cleanup, and same-identity SQLite acceptance were not rerun by I2; the merged I1 README/receipt was consumed as the integration boundary, but no merged I1 launcher API/generation-manifest seam is available in this worktree.
+- Full product/server/CLI acceptance, generation-manifest-bound source attestation, CI, browser, device, VM, release, and publication acceptance were not run or claimed.
+- app.tests.test_lifecycle_rollback1152 was attempted and exited 1 because the inherited generation-manifest.json is absent; no I2 claim depends on that blocked layer.
+- No credentials, live/paid/model/network/browser/device/database services, destructive external changes, or native ACL/process changes were used.
+- PR #13 is already merged as the unrelated I3 PR; I2 delivery uses a new PR linked to Issue #2 rather than rewriting merged history.
+
+Intended files
+- app/coordinator_scheduler.py
+- app/scenario.py
+- app/world.py
+- app/tests/test_scenario.py
+- app/tests/test_i2_cold_import.py
 - WORKER-RECEIPT.md
 
 Not staged by design
-- Inherited diagnostic source/evidence: native/isolation-runtime/src/bin/official_probe.rs and native/isolation-runtime/.probe/*.
-- All native/isolation-runtime/target/ build outputs.
-- Worker prompts, handoff files, and stage logs.
+- WORKER-PROMPT-R1.md
+- WORKER-STAGE-i2-r1.log
+- any inherited diagnostic, cache, build, or credential files
 
-Blockers and unverified layers
-- Full product acceptance, CI, browser, device, VM, release, and publication acceptance were not run or claimed.
-- No global ACL/firewall/permission changes, credentials, paid calls, product databases, or unrelated services were used.
-- The passing SQLite acceptance fixture denies an outside-workspace database by withholding AppContainer access; the optional explicit --deny CLI path is not used as the acceptance proof.
-- LPAC-specific policy-mode evidence is not claimed; the verified runtime boundary is Windows AppContainer identity.
-- No merge or self-review was performed. The five R1 findings supplied to this stage were addressed with focused unit coverage.
-- The parallel release test run was not stable under concurrent native evidence fixtures; the serial release run passed all 5 unit and 5 integration tests.
-- Completion relay JSON was not written: HERMES_COMPLETION_RELAY_STAGE_ID and HERMES_COMPLETION_RELAY_COMPLETION_FILE were absent, so the required stage_id could not be populated without fabrication. The fallback JSON path remains absent.
+Review status
+- Independent review: not started.
+- No merge or self-review performed.
 
-External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.
+External delivery
+- Commit, push, PR URL, and exact remote head are recorded after readback below.

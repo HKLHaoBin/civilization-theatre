@@ -4777,7 +4777,7 @@ def _lifecycle_json_constant(value):
     raise ValueError('non-finite lifecycle JSON constant')
 
 
-def _lifecycle_json_borrow(raw, *, memory, role):
+def _lifecycle_json_borrow(raw, *, memory, role, graph_prepaid=False):
     """Preflight grammar/UTF8, then prepay graph+decoder+canonical scratch."""
     if type(memory) is not _LifecycleLiveLedger or type(role) is not str:
         raise _LifecycleLiveLimit('foreign lifecycle JSON allocation')
@@ -4791,7 +4791,9 @@ def _lifecycle_json_borrow(raw, *, memory, role):
         if scan.offset != scan.length:
             raise ValueError('extra lifecycle JSON data')
         loan = _LifecycleValueLoan(memory, memory.hold(scan.charge + 256, role + ':value'))
-        scratch = memory.hold(4096 + 256 * scan.nodes + 16 * scan.wire, role + ':decode-canonical')
+        graph_scratch = 0 if graph_prepaid else 256 * scan.nodes
+        text_scratch = 4 * scan.wire if graph_prepaid else 16 * scan.wire
+        scratch = memory.hold(4096 + graph_scratch + text_scratch, role + ':decode-canonical')
         value = json.loads(raw, object_pairs_hook=_lifecycle_json_pairs,
                            parse_constant=_lifecycle_json_constant)
         canonical = _json(value)
@@ -4918,7 +4920,7 @@ def _lifecycle_hash_owned(value, *, memory):
     return digest
 
 
-def _lifecycle_canonical_borrow(value, *, memory, role):
+def _lifecycle_canonical_borrow(value, *, memory, role, graph_prepaid=False):
     """Internal canonical string loan for original byte-sensitive comparisons."""
     if type(memory) is not _LifecycleLiveLedger or type(role) is not str:
         raise _LifecycleLiveLimit('foreign lifecycle canonical allocation')
@@ -4927,7 +4929,8 @@ def _lifecycle_canonical_borrow(value, *, memory, role):
     try:
         charge, wire, nodes = _lifecycle_value_price(value, memory)
         loan = _LifecycleValueLoan(memory, memory.hold(4 * wire + 256, role + ':text'))
-        scratch = memory.hold(4096 + 256 * nodes + 16 * wire, role + ':canonical')
+        graph_scratch = 0 if graph_prepaid else 256 * nodes
+        scratch = memory.hold(4096 + graph_scratch + 16 * wire, role + ':canonical')
         loan.value = _json(value)
         value = None
     except BaseException:

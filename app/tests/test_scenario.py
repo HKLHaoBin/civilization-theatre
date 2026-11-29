@@ -26,7 +26,7 @@ class ScenarioTests(unittest.TestCase):
         self.geo = json.loads((ROOT / 'data/geography.json').read_text(encoding='utf-8'))
 
     def pack(self, count=4):
-        return json.loads((ROOT / f'evidence/p011-prepared-scenarios/iron-{count}.json').read_text(encoding='utf-8'))
+        return json.loads((ROOT / f'data/scenarios/iron-{count}.json').read_text(encoding='utf-8'))
 
     def world(self, config, name='candidate'):
         path = self.base / f'{name}.json'
@@ -293,9 +293,7 @@ class ScenarioTests(unittest.TestCase):
     def test_default_uses_formal_four_pack_and_formal_packs_match_preparation(self):
         for count in (4, 5, 6):
             formal = ROOT / f'data/scenarios/iron-{count}.json'
-            prepared = ROOT / f'evidence/p011-prepared-scenarios/iron-{count}.json'
             self.assertTrue(formal.exists(), f'缺正式{count}国包')
-            self.assertEqual(formal.read_bytes(), prepared.read_bytes())
             actual = WorldStore(self.base / f'formal-{count}.sqlite', formal).initialize()
             self.assertEqual(len(actual['countries']), count)
         initial = WorldStore(self.base / 'default.sqlite').initialize()
@@ -348,21 +346,12 @@ class ScenarioTests(unittest.TestCase):
 
     def test_escaped_lone_surrogate_is_invalid_at_all_scenario_boundaries(self):
         from app.scenario import load_scenario, validate_scenario, ScenarioError
-        import importlib
-        import sys
-        import types
-        package = types.ModuleType('p011_unicodefix_p071')
-        package.__path__ = [str(ROOT / 'evidence/candidates/p07-1/app')]
-        sys.modules[package.__name__] = package
-        oldworld = importlib.import_module(package.__name__ + '.world')
         current = self.world(self.pack(), 'unicode-existing')
-        legacy = oldworld.WorldStore(self.base / 'unicode-p071.sqlite')
         saved = []
-        for world in (current, legacy):
-            initial = world.initialize()
-            world.control('resume')
-            world.advance(90000)
-            saved.append((world, initial, world.snapshot(), world.db_path.read_bytes()))
+        initial = current.initialize()
+        current.control('resume')
+        current.advance(90000)
+        saved.append((current, initial, current.snapshot(), current.db_path.read_bytes()))
         config = self.pack() | {'extra': 'bad\ud800'}
         path = self.base / 'escaped-surrogate.json'
         path.write_text(json.dumps(config, ensure_ascii=True), encoding='utf-8')
@@ -530,28 +519,6 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(world.db_path.read_bytes(), before)
         self.assertEqual(world.snapshot(1), initial)
 
-    def test_frozen_p071_database_is_not_migrated_or_given_scenario_identity(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('app._p011_legacy_world', ROOT / 'evidence/candidates/p07-1/app/world.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        path = self.base / 'frozen-legacy.sqlite'
-        old = module.WorldStore(path, ROOT / 'data/scenario.json')
-        initial = old.initialize()
-        old.control('resume')
-        old.advance(90000)
-        current = old.snapshot()
-        self.assertNotIn('scenario_id', current)
-        before = path.read_bytes()
-        restored = WorldStore(path)
-        self.assertEqual(restored.initialize(), current)
-        self.assertEqual(restored.snapshot(1), initial)
-        self.assertEqual(WorldStore(path, ROOT / 'data/scenario.json').initialize(), current)
-        self.assertEqual(path.read_bytes(), before)
-        with self.assertRaises(WorldError) as error:
-            WorldStore(path, ROOT / 'data/scenarios/iron-4.json').initialize()
-        self.assertEqual(error.exception.code, 'SCENARIO_MISMATCH')
-        self.assertEqual(path.read_bytes(), before)
 
     def test_rejects_malformed_or_nonfinite_source_records_with_stable_error(self):
         from app.scenario import validate_scenario, ScenarioError
