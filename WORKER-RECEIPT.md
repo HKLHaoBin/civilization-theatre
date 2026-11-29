@@ -55,5 +55,7 @@ Unverified layers and blockers
 - The I1 native launcher/receipt was consumed as an inherited boundary; no new native Windows execution evidence was produced here.
 
 External delivery
-- Commit/push/PR readback is pending. No PR URL or remote head is recorded until the exact intended candidate is committed and pushed.
-- No merge or self-review is authorized.
+- The requested PR #14 did not exist in the repository when checked; the pushed branch created PR #13 instead.
+- PR status: verified open at https://github.com/HKLHaoBin/civilization-theatre/pull/13.
+- Verified PR head before this receipt-only follow-up: 5c9e60731aaa3a73e88c8871a1e4f9f0c35533b7.
+- The PR is linked to Issue #3 in its body. No merge or self-review was performed.
