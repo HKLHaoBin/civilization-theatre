@@ -23,6 +23,22 @@ R7 replacement scope and implementation
 - Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
 - No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
 
+R7 permitted checks and exits
+- Before the fix, the three new regressions produced two failures and one setup error against the entry candidate, covering the reviewed late-dispatch and cleanup-pending paths.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_capture_after_close_fails_before_adapter_dispatch app.tests.test_issue7_contract.ProviderRoutingTests.test_close_retries_transient_lease_cleanup_before_marking_closed app.tests.test_issue7_contract.ProviderRoutingTests.test_close_retries_pending_provider_thread_before_marking_closed` — exit 0; 3 focused regressions passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 33 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- I3 source surfaces were not modified by this R7 change; no I3 runtime/database check was run because the stage forbids database calls.
+
+R7 delivery readback
+- Source/tests/docs commit: `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact remote head `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7259944854`; the exact comment body and API readback were verified.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
 Delivered files
 - ISSUE7-REAL-SERVICE.md
 - app/actors.py
