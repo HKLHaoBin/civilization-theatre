@@ -120,6 +120,8 @@ External delivery
 - PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
 - R3 source/test commit: be9360fa773b5db151c5926b9b6e5d03ef48759b.
 - R3 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7262552070.
-- R4 source/test commit, remote head, and delivery comment are recorded below only after push/readback; no receipt value is asserted before external verification.
+- R4 source/test commit: ce3e3936c86f08fe84b08aea118cbc62cf97ae01.
+- R4 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7263520459.
+- The final receipt-only remote head is written to `.worker-stage-i6-fix-r4.json` only after its own exact remote readback; no value is inferred here.
 - No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
