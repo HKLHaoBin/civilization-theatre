@@ -198,4 +198,11 @@ Intended files in this integration commit
 - app/coordinator_scheduler.py
 - WORKER-RECEIPT.md
 
-The required stage JSON is written only after verified commit, push, exact remote-head readback, and PR readback.
+External delivery for the integrated candidate
+- `git push origin issue/i5` — exit 0; remote advanced `030e0fc..215f998`.
+- `git ls-remote origin refs/heads/issue/i5` — returned `215f9988e3a24cec71787d2f333ac3869d5badf8`.
+- `gh pr edit 14 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr14-body-integration-r1.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/14`.
+- `gh pr view 14 -R HKLHaoBin/civilization-theatre` readback — PR 14 open, base `main`, head `issue/i5`, head SHA `215f9988e3a24cec71787d2f333ac3869d5badf8`, mergeable `MERGEABLE`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/14`.
+- No merge or self-review was performed.
+
+The required stage JSON is written only after the final receipt commit is pushed and its remote head and PR URL are read back.
