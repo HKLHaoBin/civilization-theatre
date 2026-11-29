@@ -403,10 +403,28 @@ class ActorHost:
             raise RuntimeError('PI_WORKER_PROTOCOL_ERROR: invalid or unsuccessful reply')
         return response.get('result', response)
 
-    def _stop(self):
+    def _take_provider_ownership(self):
+        """Transfer bound provider ownership to one teardown attempt.
+
+        Close may have to stop an active attempt before it acquires the host
+        pipeline lock. Clearing the bindings before that stop makes the later
+        finally path, and any retry after a cleanup failure, observe no second
+        owner to close.
+        """
+        with self._worker_lock:
+            owners = (getattr(self, 'provider_router', None),
+                      getattr(self, 'real_gateway', None))
+            self.provider_router = None
+            self.real_gateway = None
+            return owners
+
+    def _stop(self, provider_owners=None):
         original_error = sys.exc_info()[1]
-        router = getattr(self, 'provider_router', None)
-        gateway = getattr(self, 'real_gateway', None)
+        if provider_owners is None:
+            router = getattr(self, 'provider_router', None)
+            gateway = getattr(self, 'real_gateway', None)
+        else:
+            router, gateway = provider_owners
         router_closes_gateway = False
         if router is not None and gateway is not None:
             router_closes_gateway = any(
@@ -1152,11 +1170,16 @@ class ActorHost:
 
     def close(self):
         self._closing.set()
+        if self._closed:
+            return
         attempt = self._attempt
         lifecycle = self._lifecycle_active
+        owned_providers = None
         if attempt is not None:
             attempt.cancel(ActorRunError('ACTOR_EXECUTION_CANCELLED'))
-            self._stop()
+            owned_providers = self._take_provider_ownership()
+            self._stop(provider_owners=owned_providers)
+            owned_providers = (None, None)
         elif lifecycle is not None:
             # Root DM holds the pipeline lock, not an actor Attempt. Cancel its
             # ORIGINAL transport before waiting for that lock or any worker.
@@ -1170,7 +1193,9 @@ class ActorHost:
                     self._request({'op': 'close'})
                     self._process.wait(timeout=5)
             finally:
-                self._stop()
+                if owned_providers is None:
+                    owned_providers = self._take_provider_ownership()
+                self._stop(provider_owners=owned_providers)
                 self._closed = True
 
 

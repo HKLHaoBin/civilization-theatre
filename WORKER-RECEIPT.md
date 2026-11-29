@@ -106,6 +106,12 @@ R4 fix/re-review source delivery readback
 - `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, and remote head `cddd658d2accb2f222b090a17e8c6081e3e88d0b` were read back. A final documentation-only receipt commit follows this readback.
 - No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
 
+R5 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 19 fake/redacted Issue #7 contract tests passed, including adapter ordering, gateway cleanup after an earlier adapter failure, ownership transfer, idempotent close/retry, and original-error preservation.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, paid, live-service, network, model, browser, device, or database calls.
+
 Prior completion relay blocker (r1)
 - `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.
 - The required fallback path `D:/Dev/src/civilization-theatre-workers/i7/.worker-stage-i7.json` remains absent.

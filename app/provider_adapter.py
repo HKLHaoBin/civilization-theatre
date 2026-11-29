@@ -123,13 +123,25 @@ class ProviderRouter:
 
     def close(self):
         seen = set()
+        cleanup_failures = []
         for adapter in (self.roles, self.dm_adapter, self.pi):
             if adapter is None or id(adapter) in seen:
                 continue
             seen.add(id(adapter))
             closer = getattr(adapter, 'close', None)
             if closer is not None:
-                closer()
+                try:
+                    closer()
+                except BaseException as error:
+                    # One route must not prevent the other owned adapters from
+                    # releasing their resources.
+                    cleanup_failures.append(error)
+        if not cleanup_failures:
+            return None
+        primary = cleanup_failures[0]
+        for cleanup_error in cleanup_failures[1:]:
+            primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+        raise primary
 
 
 __all__ = ['DM_ROUTE', 'ProviderAdapter', 'ProviderRouter', 'PiProviderAdapter',

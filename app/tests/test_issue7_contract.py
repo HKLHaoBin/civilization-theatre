@@ -70,6 +70,46 @@ class _FailingAdapter:
         raise RuntimeError('synthetic adapter close failure')
 
 
+class _RecordingAdapter:
+    def __init__(self, name, events, *, close_error=None):
+        self.name = name
+        self.events = events
+        self.closed = 0
+        self.close_error = close_error
+
+    def close(self):
+        self.closed += 1
+        self.events.append(self.name)
+        if self.close_error is not None:
+            raise self.close_error
+
+
+class _AttemptProbe:
+    def __init__(self):
+        self.cancelled = []
+
+    def cancel(self, error):
+        self.cancelled.append(error)
+
+
+def _bare_close_host(*, router=None, gateway=None, attempt=None):
+    host = cast(Any, object.__new__(ActorHost))
+    host.provider_router = router
+    host.real_gateway = gateway
+    host._worker_lock = threading.RLock()
+    host._lock = threading.RLock()
+    host._process = None
+    host._responses = queue.Queue()
+    host._readers = []
+    host._stop_worker = lambda: None
+    host._closing = threading.Event()
+    host._closed = False
+    host._attempt = attempt
+    host._lifecycle_active = None
+    host._drain_lease_cleanups = lambda: None
+    return host
+
+
 class ProviderRoutingTests(unittest.TestCase):
     def test_real_routes_are_separate_and_never_fall_back_to_pi(self):
         gateway = _Gateway()
@@ -101,6 +141,21 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         with self.assertRaisesRegex(ProviderFault, 'PI_DM_UNAVAILABLE'):
             router.dm({}, None, None)
+
+    def test_router_close_attempts_all_adapters_in_order_after_failure(self):
+        events = []
+        roles = _RecordingAdapter('roles', events,
+                                  close_error=RuntimeError('synthetic roles close failure'))
+        dm = _RecordingAdapter('dm', events)
+        router = ProviderRouter('real', roles=roles, dm=dm)
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic roles close failure'):
+            router.close()
+
+        self.assertEqual(events, ['roles', 'dm'])
+        self.assertEqual(roles.closed, 1)
+        self.assertEqual(dm.closed, 1)
+
 
     def test_unconfigured_real_router_fails_before_any_adapter_call(self):
         router = ProviderRouter('real')
@@ -224,6 +279,61 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(adapter.closed, 1)
         self.assertEqual(gateway.closed, 1)
         self.assertEqual(worker_stops, ['worker'])
+
+    def test_stop_closes_gateway_when_later_real_adapter_follows_failure(self):
+        events = []
+        gateway = _Gateway()
+        original_gateway_close = gateway.close
+
+        def close_gateway():
+            events.append('gateway')
+            original_gateway_close()
+
+        gateway.close = close_gateway
+        roles = _RecordingAdapter('roles', events,
+                                  close_error=RuntimeError('synthetic roles close failure'))
+        router = ProviderRouter('real', roles=roles,
+                                dm=RealProviderAdapter(gateway))
+        host = _bare_close_host(router=router, gateway=gateway)
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic roles close failure'):
+            host._stop()
+
+        self.assertEqual(events, ['roles', 'gateway'])
+        self.assertEqual(gateway.closed, 1)
+
+    def test_close_transfers_provider_ownership_and_is_idempotent(self):
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        attempt = _AttemptProbe()
+        host = _bare_close_host(router=router, gateway=gateway, attempt=attempt)
+
+        host.close()
+        host.close()
+
+        self.assertEqual(len(attempt.cancelled), 1)
+        self.assertIsNone(host.provider_router)
+        self.assertIsNone(host.real_gateway)
+        self.assertTrue(host._closed)
+        self.assertEqual(gateway.closed, 1)
+
+    def test_close_retry_does_not_reclose_transferred_provider_after_failure(self):
+        gateway = _Gateway()
+        router = ProviderRouter('real', roles=_FailingAdapter())
+        host = _bare_close_host(router=router, gateway=gateway,
+                                attempt=_AttemptProbe())
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic adapter close failure'):
+            host.close()
+        self.assertFalse(host._closed)
+        self.assertIsNone(host.provider_router)
+        self.assertIsNone(host.real_gateway)
+
+        host.close()
+
+        self.assertTrue(host._closed)
+        self.assertEqual(gateway.closed, 1)
 
     def test_stop_preserves_original_error_and_records_gateway_cleanup_failure(self):
         gateway = _Gateway(close_error=RuntimeError('synthetic gateway close failure'))
