@@ -442,6 +442,11 @@ class ActorHost:
                           getattr(self, 'real_gateway', None))
             else:
                 owners = pending
+            router = owners[0]
+            if router is not None:
+                retire = getattr(router, 'retire', None)
+                if callable(retire):
+                    retire()
             if any(owner is not None for owner in owners):
                 self._providers_retired = True
             self.provider_router = None
@@ -1244,7 +1249,8 @@ class ActorHost:
                     process.wait(timeout=5)
             finally:
                 self._stop()
-                self._closed = not (self._provider_cleanup_pending or self._worker_cleanup_pending)
+                self._refresh_cleanup_pending()
+                self._closed = not self.cleanup_pending
 
 
 # Diagnostic loaded generation only; no lifecycle or authority semantics change.

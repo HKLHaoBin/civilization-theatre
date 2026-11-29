@@ -309,6 +309,45 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(gateway.closed, 1)
         self.assertTrue(host._closed)
 
+    def test_router_capture_after_close_fails_before_adapter_dispatch(self):
+        entered = threading.Event()
+        release = threading.Event()
+        request_errors = []
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+
+        class DelayedRouter(ProviderRouter):
+            def role(self, request, attempt=None):
+                entered.set()
+                if not release.wait(3):
+                    raise AssertionError('synthetic dispatch gate timed out')
+                return super().role(request, attempt)
+
+        router = DelayedRouter('real', roles=adapter)
+        host = _bare_close_host(router=router, gateway=gateway)
+
+        def request():
+            try:
+                host._request({'synthetic': 'late'})
+            except BaseException as error:
+                request_errors.append(error)
+
+        request_thread = threading.Thread(target=request)
+        request_thread.start()
+        try:
+            self.assertTrue(entered.wait(3))
+            host.close()
+        finally:
+            release.set()
+            request_thread.join(3)
+
+        self.assertFalse(request_thread.is_alive())
+        self.assertEqual(len(request_errors), 1)
+        self.assertIsInstance(request_errors[0], ProviderFault)
+        self.assertEqual(request_errors[0].code, 'PROVIDER_ROUTER_CLOSED')
+        self.assertEqual(gateway.role_calls, [])
+        self.assertTrue(host._closed)
+
     def test_bound_scripted_router_handles_dm_without_legacy_provider(self):
         calls = []
         legacy_calls = []
@@ -710,6 +749,70 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertIsNone(host._process)
         self.assertEqual(process.stops, 2)
         self.assertEqual(gateway.closed, 1)
+
+    def test_close_retries_transient_lease_cleanup_before_marking_closed(self):
+        class LeaseIssuer:
+            def __init__(self):
+                self.release_calls = 0
+
+            def release_actor_execution(self, permit):
+                self.release_calls += 1
+                return self.release_calls > 1
+
+        issuer = LeaseIssuer()
+        finished_thread = threading.Thread(target=lambda: None)
+        finished_thread.start()
+        finished_thread.join()
+        original = SimpleNamespace(thread=finished_thread, calls=[])
+        host = _bare_close_host()
+        host._lease_cleanups = [(issuer, object(), original)]
+        host._lease_cleanup_pending = True
+        host._refresh_cleanup_pending()
+
+        host.close()
+
+        self.assertEqual(issuer.release_calls, 1)
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        self.assertEqual(len(host._lease_cleanups), 1)
+
+        host.close()
+
+        self.assertEqual(issuer.release_calls, 2)
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertEqual(host._lease_cleanups, [])
+
+    def test_close_retries_pending_provider_thread_before_marking_closed(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def provider_call():
+            entered.set()
+            release.wait(3)
+
+        provider_thread = threading.Thread(target=provider_call)
+        provider_thread.start()
+        host = _bare_close_host()
+        try:
+            self.assertTrue(entered.wait(3))
+            host._pending_threads = [provider_thread]
+            host._refresh_cleanup_pending()
+
+            host.close()
+
+            self.assertFalse(host._closed)
+            self.assertTrue(host.cleanup_pending)
+            self.assertEqual(host._pending_threads, [provider_thread])
+        finally:
+            release.set()
+            provider_thread.join(3)
+
+        self.assertFalse(provider_thread.is_alive())
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertEqual(host._pending_threads, [])
 
 
 class CredentialAndSettingsTests(unittest.TestCase):

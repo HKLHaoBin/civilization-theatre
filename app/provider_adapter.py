@@ -94,6 +94,7 @@ class ProviderRouter:
                 pending.append(adapter)
         self._close_lock = RLock()
         self._close_pending = tuple(pending)
+        self._retired = False
         self._closed = False
 
     @property
@@ -105,6 +106,8 @@ class ProviderRouter:
                             else 'PI_PROVIDER_UNAVAILABLE')
 
     def _route(self, kind):
+        if self._retired or self._closed:
+            raise ProviderFault('PROVIDER_ROUTER_CLOSED')
         if kind == ROLE_ROUTE:
             adapter = self.roles if self.real else self.pi
         elif kind == DM_ROUTE:
@@ -116,10 +119,17 @@ class ProviderRouter:
         return adapter
 
     def role(self, request, attempt=None):
-        return self._route(ROLE_ROUTE).role(request, attempt)
+        with self._close_lock:
+            return self._route(ROLE_ROUTE).role(request, attempt)
 
     def dm(self, payload, attempt=None, expected_version=None):
-        return self._route(DM_ROUTE).dm(payload, attempt, expected_version)
+        with self._close_lock:
+            return self._route(DM_ROUTE).dm(payload, attempt, expected_version)
+
+    def retire(self):
+        """Reject new dispatches before teardown closes owned adapters."""
+        with self._close_lock:
+            self._retired = True
 
     def snapshot(self):
         def name(adapter):
@@ -133,6 +143,7 @@ class ProviderRouter:
 
     def close(self):
         with self._close_lock:
+            self._retired = True
             if self._closed:
                 return None
             pending = []

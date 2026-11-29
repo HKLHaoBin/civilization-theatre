@@ -11,7 +11,17 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r6-r2-20261129`; implements only the four supplied R6 findings; independent review remains not started
+- Current replacement fix stage: `i7-fix-r7-20261129`; implements only the two supplied R7 integration findings; independent review remains not started
+
+R7 replacement scope and implementation
+- Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local `f5494957cc7cd2070a70b6d111d03b8a9ccc6fa0`; required current base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and all pre-existing untracked worker prompts, logs, and completion JSON files. No main merge/rebase or other worktree change was performed.
+- Finding 1: provider ownership retirement now marks the bound ProviderRouter retired under the worker lock before teardown. Router role/DM dispatch is serialized with router close and checks the retired/closed guard before invoking a real or scripted adapter; a captured late route fails with `PROVIDER_ROUTER_CLOSED` without reaching the adapter.
+- Finding 2: `close()` refreshes the complete cleanup state and marks `_closed` only when provider, worker, lease, and pending-thread cleanup are all clear. Lease obligations and live provider threads remain retained so a later close retries them instead of becoming permanently closed.
+- Focused fake/redacted regressions cover late router dispatch after close, transient lease-release retry, and pending provider-thread retry.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
 
 Delivered files
 - ISSUE7-REAL-SERVICE.md
