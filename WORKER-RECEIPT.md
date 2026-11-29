@@ -108,7 +108,20 @@ Validation commands and exits
 - TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_product_entry950 — exit 1; ProductSession tests are blocked before execution because generation-manifest.json is absent from this I1-base worktree.
 - TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_production_loop_v1.ProductionLoopTests.test_B_real_ninety_day_hold_resume_once app.tests.test_coordinator_windows.CoordinatorWindowTests.test_new_worldstore_and_deferred_host_can_recover_only_original_private_file app.tests.test_coordinator_windows.CoordinatorWindowTests.test_next_is_readonly_and_returns_first_pending_without_claim app.tests.test_coordinator_windows.CoordinatorWindowTests.test_complete_requires_every_terminal_private_closed_and_preserves_queue — exit 1; 2 focused scheduler/90-day cases hit the existing _LifecycleLiveLimit 16 MiB material boundary, while the cold-reopen and read-only-window cases passed.
 
-- External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.
+Unverified layers and blockers
+- No independent review/self-review was performed; review status remains not-started.
+- No CI, merge, device, browser, VM, release, native rebuild, paid call, model call, live service, network service, credential, or destructive external operation was used for acceptance.
+- The actual ProductSession generation path could not be exercised because generation-manifest.json is not present at the repository root.
+- The modern schema-3 lifecycle/production and fully registered 90-day scheduler chain remain blocked by the inherited 16 MiB lifecycle material boundary in this I1-base worktree.
+- I2/I5/I6 soft seams are absent at this base. The focused I3 extension does not duplicate those authorities; integrated lifecycle/material acceptance remains a follow-up for the owning stages.
+- Existing provider/Node-backed product tests were not treated as model or product acceptance; one parent path reports PI_WORKER_EXITED and remains unverified.
+- The I1 native launcher/receipt was consumed as an inherited boundary; no new native Windows execution evidence was produced here.
+
+External delivery
+- The requested PR #14 did not exist in the repository when checked; the pushed branch created PR #13 instead.
+- PR status: verified open at https://github.com/HKLHaoBin/civilization-theatre/pull/13.
+- Verified PR head before this receipt-only follow-up: 5c9e60731aaa3a73e88c8871a1e4f9f0c35533b7.
+- The PR is linked to Issue #3 in its body. No merge or self-review was performed.
 
 Issue #5 material-chain worker receipt — implementation stage
 
