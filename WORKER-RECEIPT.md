@@ -66,4 +66,9 @@ Review status
 - No merge or self-review performed.
 
 External delivery
-- Commit, push, PR URL, and exact remote head are recorded after readback below.
+- Commit: 45530ac3f5794c371cc831613c58b1ea20b89c42
+- Remote branch: origin/issue/i2 at 45530ac3f5794c371cc831613c58b1ea20b89c42
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- PR state at readback: OPEN; headRefName issue/i2; baseRefName main; headRefOid 45530ac3f5794c371cc831613c58b1ea20b89c42
+- Issue #2 remains OPEN; PR #13 was already merged as unrelated I3 history and was not rewritten.
+- Completion relay JSON: D:/Dev/src/civilization-theatre-workers/i2/.worker-stage-i2-r1.json
