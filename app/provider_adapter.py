@@ -4,6 +4,7 @@ A real router has independent role and DM adapter slots and never falls back to
 Pi when either slot is absent. The scripted router is a separate mode, so tests
 can prove that an unconfigured real route performs no provider call.
 """
+from threading import RLock
 from typing import Protocol
 
 from .real_provider import ProviderFault
@@ -85,6 +86,15 @@ class ProviderRouter:
         self.roles = roles
         self.dm_adapter = dm
         self.pi = pi
+        pending = []
+        seen = set()
+        for adapter in (roles, dm, pi):
+            if adapter is not None and id(adapter) not in seen:
+                seen.add(id(adapter))
+                pending.append(adapter)
+        self._close_lock = RLock()
+        self._close_pending = tuple(pending)
+        self._closed = False
 
     @property
     def real(self):
@@ -122,26 +132,32 @@ class ProviderRouter:
         return {'mode': SCRIPTED_PI_MODE, ROLE_ROUTE: name(self.pi), DM_ROUTE: name(self.pi)}
 
     def close(self):
-        seen = set()
-        cleanup_failures = []
-        for adapter in (self.roles, self.dm_adapter, self.pi):
-            if adapter is None or id(adapter) in seen:
-                continue
-            seen.add(id(adapter))
-            closer = getattr(adapter, 'close', None)
-            if closer is not None:
+        with self._close_lock:
+            if self._closed:
+                return None
+            pending = []
+            cleanup_failures = []
+            for adapter in self._close_pending:
+                closer = getattr(adapter, 'close', None)
+                if closer is None:
+                    continue
                 try:
                     closer()
                 except BaseException as error:
                     # One route must not prevent the other owned adapters from
-                    # releasing their resources.
+                    # releasing their resources. A failed adapter remains the
+                    # only pending owner for the next close attempt.
+                    pending.append(adapter)
                     cleanup_failures.append(error)
-        if not cleanup_failures:
-            return None
-        primary = cleanup_failures[0]
-        for cleanup_error in cleanup_failures[1:]:
-            primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
-        raise primary
+            self._close_pending = tuple(pending)
+            if not pending:
+                self._closed = True
+            if not cleanup_failures:
+                return None
+            primary = cleanup_failures[0]
+            for cleanup_error in cleanup_failures[1:]:
+                primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+            raise primary
 
 
 __all__ = ['DM_ROUTE', 'ProviderAdapter', 'ProviderRouter', 'PiProviderAdapter',

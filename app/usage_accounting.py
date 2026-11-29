@@ -98,7 +98,8 @@ class UsageJournal:
                 if previous != event:
                     raise UsageJournalError('USAGE_EVENT_CONFLICT')
                 return {'written': False, 'duplicate': True, 'identity': key}
-            if self.path.exists() and self.path.stat().st_size + len(encoded) > self.max_bytes:
+            current_size = self.path.stat().st_size if self.path.exists() else 0
+            if current_size + len(encoded) > self.max_bytes:
                 raise UsageJournalError('USAGE_FILE_LIMIT')
             self.path.parent.mkdir(parents=True, exist_ok=True)
             try:

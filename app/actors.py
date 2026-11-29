@@ -58,6 +58,9 @@ class ActorHost:
         self._pending_threads = []
         self._process = None
         self._closed = False
+        self._provider_cleanup_pending = None
+        self._providers_retired = False
+        self._worker_cleanup_pending = False
         self._closing = threading.Event()
         self._attempt = None
         self._lifecycle_active = None  # (captured root, IO budget, original gateway); no actor lease.
@@ -309,6 +312,7 @@ class ActorHost:
 
     def _start(self):
         with self._worker_lock:
+            self._check_request_open()
             attempt = getattr(self._local, 'attempt', None)
             if attempt is not None:
                 attempt.check()
@@ -367,20 +371,41 @@ class ActorHost:
         from .provider_adapter import ProviderRouter
         if not isinstance(router, ProviderRouter):
             raise ValueError('INVALID_PROVIDER_ROUTER')
-        if router.real != (self.real_gateway is not None):
-            raise ValueError('PROVIDER_ROUTER_MODE_MISMATCH')
-        if self.provider_router is not None and self.provider_router is not router:
-            raise ValueError('PROVIDER_ROUTER_ALREADY_BOUND')
-        self.provider_router = router
+        with self._worker_lock:
+            self._check_request_open()
+            if router.real != (self.real_gateway is not None):
+                raise ValueError('PROVIDER_ROUTER_MODE_MISMATCH')
+            if self.provider_router is not None and self.provider_router is not router:
+                raise ValueError('PROVIDER_ROUTER_ALREADY_BOUND')
+            self.provider_router = router
         return router.snapshot()
 
+    def _check_request_open(self):
+        closing = getattr(self, '_closing', None)
+        if (getattr(self, '_closed', False) or closing is not None and closing.is_set()
+                or getattr(self, '_providers_retired', False)):
+            raise ActorRunError('ACTOR_EXECUTION_CANCELLED')
+
     def _request(self, payload):
-        if self.provider_router is not None:
-            return self.provider_router.role(payload, getattr(self._local, 'attempt', None))
-        if self.real_gateway is not None:
-            return self.real_gateway.role(payload, getattr(self._local, 'attempt', None))
-        self._start()
-        process, responses = self._process, self._responses
+        self._check_request_open()
+        with self._worker_lock:
+            self._check_request_open()
+            router = getattr(self, 'provider_router', None)
+            gateway = getattr(self, 'real_gateway', None)
+        if router is not None:
+            return router.role(payload, getattr(self._local, 'attempt', None))
+        if gateway is not None:
+            return gateway.role(payload, getattr(self._local, 'attempt', None))
+        with self._worker_lock:
+            # Recheck after route selection, under the same lock used to retire
+            # owners. Never interpret transferred real bindings as scripted mode.
+            self._check_request_open()
+            self._start()
+            process, responses = self._process, self._responses
+        return self._worker_request(payload, process, responses)
+
+    def _worker_request(self, payload, process, responses):
+        """Use an already captured worker; shutdown must never start one."""
         request_id = uuid.uuid4().hex
         payload = dict(payload, id=request_id)
         try:
@@ -404,53 +429,72 @@ class ActorHost:
         return response.get('result', response)
 
     def _take_provider_ownership(self):
-        """Transfer bound provider ownership to one teardown attempt.
+        """Retire routing and retain the exact owners until cleanup succeeds.
 
         Close may have to stop an active attempt before it acquires the host
-        pipeline lock. Clearing the bindings before that stop makes the later
-        finally path, and any retry after a cleanup failure, observe no second
-        owner to close.
+        pipeline lock. The worker lock serializes this transfer with admission
+        and teardown; failed owners remain reachable for a later stop/close.
         """
         with self._worker_lock:
-            owners = (getattr(self, 'provider_router', None),
-                      getattr(self, 'real_gateway', None))
+            pending = getattr(self, '_provider_cleanup_pending', None)
+            if pending is None:
+                owners = (getattr(self, 'provider_router', None),
+                          getattr(self, 'real_gateway', None))
+            else:
+                owners = pending
+            if any(owner is not None for owner in owners):
+                self._providers_retired = True
             self.provider_router = None
             self.real_gateway = None
+            self._set_provider_cleanup_pending(owners)
             return owners
 
-    def _stop(self, provider_owners=None):
-        original_error = sys.exc_info()[1]
-        if provider_owners is None:
-            router = getattr(self, 'provider_router', None)
-            gateway = getattr(self, 'real_gateway', None)
+    def _set_provider_cleanup_pending(self, owners):
+        if owners is not None and any(owner is not None for owner in owners):
+            self._provider_cleanup_pending = owners
         else:
-            router, gateway = provider_owners
-        router_closes_gateway = False
-        if router is not None and gateway is not None:
-            router_closes_gateway = any(
+            self._provider_cleanup_pending = None
+        self._refresh_cleanup_pending()
+
+    def _refresh_cleanup_pending(self):
+        self.cleanup_pending = bool(getattr(self, '_provider_cleanup_pending', None)
+                                    or getattr(self, '_worker_cleanup_pending', False)
+                                    or getattr(self, '_lease_cleanup_pending', False)
+                                    or getattr(self, '_pending_threads', ()))
+
+    def _stop(self):
+        original_error = sys.exc_info()[1]
+        cleanup_failures = []
+        with self._worker_lock:
+            router, gateway = self._take_provider_ownership()
+            router_closes_gateway = router is not None and gateway is not None and any(
                 getattr(adapter, 'gateway', None) is gateway
                 for adapter in (getattr(router, 'roles', None),
                                 getattr(router, 'dm_adapter', None),
-                                getattr(router, 'pi', None))
-            )
-        cleanup_failures = []
-
-        def attempt_cleanup(cleanup):
+                                getattr(router, 'pi', None)))
+            pending_router = None
+            pending_gateway = None
+            if router is not None:
+                try:
+                    router.close()
+                except BaseException as error:
+                    pending_router = router
+                    cleanup_failures.append(error)
+            # A delegated gateway is retried only through its pending adapter.
+            if gateway is not None and not router_closes_gateway:
+                try:
+                    gateway.close()
+                except BaseException as error:
+                    pending_gateway = gateway
+                    cleanup_failures.append(error)
+            self._worker_cleanup_pending = True
             try:
-                cleanup()
+                self._stop_worker()
             except BaseException as error:
                 cleanup_failures.append(error)
-
-        if router is not None:
-            attempt_cleanup(router.close)
-        # RealProviderAdapter already closes this gateway through the router.
-        if gateway is not None and not router_closes_gateway:
-            attempt_cleanup(gateway.close)
-        try:
-            with self._worker_lock:
-                self._stop_worker()
-        except BaseException as error:
-            cleanup_failures.append(error)
+            else:
+                self._worker_cleanup_pending = False
+            self._set_provider_cleanup_pending((pending_router, pending_gateway))
 
         if not cleanup_failures:
             return None
@@ -466,12 +510,11 @@ class ActorHost:
     def _stop_worker(self):
         process = self._process
         readers = getattr(self, '_readers', [])
-        self._process = None
-        self._readers = []
         self._responses.put(None)
-        self._responses = queue.Queue()
-        self._stderr = []
         if process is None:
+            self._readers = []
+            self._responses = queue.Queue()
+            self._stderr = []
             return
         if process.poll() is None:
             process.terminate()
@@ -489,6 +532,12 @@ class ActorHost:
                     stream.close()
                 except (OSError, ValueError):
                     pass
+        # Keep the process/readers reachable if terminate/wait/join failed so
+        # the next cleanup attempt retries the original resource.
+        self._process = None
+        self._readers = []
+        self._responses = queue.Queue()
+        self._stderr = []
 
     def act(self, person_id, *, pause_on_failure=False, coordinator=None, activation=None):
         from .coordinator_scheduler import _lifecycle_operation_scope
@@ -502,11 +551,11 @@ class ActorHost:
             if dispatch is not None:
                 dispatch.enter(self, person_id, coordinator, activation)
             with self._with_entry_pipeline():
-                if self._closed or self._closing.is_set():
+                if self._closed or self._closing.is_set() or self._providers_retired:
                     raise RuntimeError('ACTOR_HOST_CLOSED')
                 self._pending_threads = [t for t in self._pending_threads if t.is_alive()]
-                self.cleanup_pending = self._lease_cleanup_pending or bool(self._pending_threads)
-                if self._pending_threads:
+                self._refresh_cleanup_pending()
+                if self._pending_threads or self._provider_cleanup_pending or self._worker_cleanup_pending:
                     raise ActorRunError('ACTOR_EXECUTION_CLEANUP_PENDING')
                 issuer = self._authority
                 acquire = getattr(issuer, 'acquire_actor_execution', None)
@@ -625,7 +674,7 @@ class ActorHost:
                             self._lease_cleanups.append((issuer, permit, attempt))
                         self._lease_cleanup_pending = bool(self._lease_cleanups)
                         self._pending_threads.extend(t for t in attempt.calls if t.is_alive())
-                        self.cleanup_pending = self._lease_cleanup_pending or bool(self._pending_threads)
+                        self._refresh_cleanup_pending()
                         if dispatch is not None and dispatch.attempt is attempt:
                             dispatch.publish(disposition, returned_intent,
                                 maintenance_joined=maintenance_joined,
@@ -1166,7 +1215,7 @@ class ActorHost:
             self._lease_cleanups = pending
             self._lease_cleanup_pending = bool(pending)
             self._pending_threads = [t for t in self._pending_threads if t.is_alive()]
-            self.cleanup_pending = bool(pending or self._pending_threads)
+            self._refresh_cleanup_pending()
 
     def close(self):
         self._closing.set()
@@ -1174,12 +1223,11 @@ class ActorHost:
             return
         attempt = self._attempt
         lifecycle = self._lifecycle_active
-        owned_providers = None
         if attempt is not None:
             attempt.cancel(ActorRunError('ACTOR_EXECUTION_CANCELLED'))
-            owned_providers = self._take_provider_ownership()
-            self._stop(provider_owners=owned_providers)
-            owned_providers = (None, None)
+            self._stop()
+            if self._provider_cleanup_pending or self._worker_cleanup_pending:
+                return  # A caller's original exception may have suppressed cleanup errors.
         elif lifecycle is not None:
             # Root DM holds the pipeline lock, not an actor Attempt. Cancel its
             # ORIGINAL transport before waiting for that lock or any worker.
@@ -1189,14 +1237,14 @@ class ActorHost:
             if self._closed:
                 return
             try:
-                if self._process is not None and self._process.poll() is None:
-                    self._request({'op': 'close'})
-                    self._process.wait(timeout=5)
+                with self._worker_lock:
+                    process, responses = self._process, self._responses
+                if process is not None and process.poll() is None:
+                    self._worker_request({'op': 'close'}, process, responses)
+                    process.wait(timeout=5)
             finally:
-                if owned_providers is None:
-                    owned_providers = self._take_provider_ownership()
-                self._stop(provider_owners=owned_providers)
-                self._closed = True
+                self._stop()
+                self._closed = not (self._provider_cleanup_pending or self._worker_cleanup_pending)
 
 
 # Diagnostic loaded generation only; no lifecycle or authority semantics change.

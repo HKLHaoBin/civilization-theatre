@@ -10,7 +10,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Fix/re-review stage: `i7-fix-r4-20261129`; the bounded teardown P2 finding is closed
+- Current replacement fix stage: `i7-fix-r6-r2-20261129`; implements only the four supplied R6 findings; independent review remains not started
 
 Delivered files
 - ISSUE7-REAL-SERVICE.md
@@ -119,6 +119,29 @@ R5 fix/re-review delivery readback
 - `gh api repos/HKLHaoBin/civilization-theatre/issues/11/comments` — exit 0; the exact R5 comment body and URL were read back.
 - `gh api repos/HKLHaoBin/civilization-theatre/pulls/11` and `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, remote head `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
 - No review, self-review, merge, CI, release, device, browser, live provider, account, billing, or database acceptance was run or claimed.
+
+R6 replacement scope and implementation
+- Stage: `i7-fix-r6-r2-20261129`; child session: `local-80bcaf32713ca19f0be824feadf44d069d9cbc13ecd35dd4eb0f3a10edd48e02`.
+- Entry root/branch and both local/remote head were verified as `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, and `c9f529261757c811c57979dfa56599725aefd6a9`. Read `WORKER-HANDOFF.md`, this receipt, and `pr11-review-findings-r6.md` before edits. The earlier R6 stage is not represented as delivered.
+- Preserved all existing untracked worker prompts, logs, and prior completion JSON. No other worktree was modified and no main merge/rebase was performed.
+- Finding 1: `_request()` and worker startup reject a closing/closed host or retired provider ownership. Route capture and ownership retirement use the same worker lock. Shutdown uses only an already-captured worker, preserving graceful scripted shutdown without reopening admission or starting Pi.
+- Finding 2: provider cleanup retains the exact failed router/gateway owner, keeps `cleanup_pending` visible through lease/thread refreshes, and does not mark the host closed until provider/worker cleanup succeeds. Failed worker termination retains the original process reference. Retrying cleanup calls only failed adapters/resources, not successful siblings.
+- Finding 3: direct `_stop()` retires bound ownership before cleanup and is serialized with other stop/close calls. `ProviderRouter.close()` tracks pending adapters and becomes idempotent after success. Both direct stop/close and actual `act()` failure/close regressions cover no double-close; original exception identity and cleanup-error type notes are preserved.
+- Finding 4: a missing journal has size zero for the append check; the first encoded event must fit `max_bytes` before any file/directory write. Exact-fit append, duplicate replay, subsequent bounds, and conflicting replay remain covered.
+- Intended source/tests: `app/actors.py`, `app/provider_adapter.py`, `app/usage_accounting.py`, `app/tests/test_issue7_contract.py`. Documentation: this receipt, `ISSUE7-REAL-SERVICE.md`, and the Issue #7 section of `memory-graph.md`.
+
+R6 replacement permitted checks
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 30 fake/redacted contracts passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 C:/Users/We3q/AppData/Local/hermes/cache/scratch/i7-r6-r2-contract-checks.py` — exit 0. This disposable control harness loaded the baseline's source definitions in memory, exercised all four new regression methods against `c9f529261757c811c57979dfa56599725aefd6a9`, and observed the expected four failing methods (six assertion/subtest failures, zero fixture errors). It then restored the actual candidate definitions: 53 selected contracts passed, followed by 50 deterministic shutdown-race repetitions passed. SQLite connects, sockets, child-process creation, native Credential Manager construction, and the default credential factory were blocked during these test runs.
+- The 53-contract selection is `app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests app.tests.test_siwc1008_settings`. The owned-world integration class and other database/runtime suites were not selected.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/usage_accounting.py app/tests/test_issue7_contract.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM tests passed, zero failed/skipped.
+- `git diff --check` — exit 0 after restoring `app/actors.py` to the repository's LF serialization; source text was unchanged by that line-ending correction.
+- No real credential values, auth/config secret files, private logs, or databases were read. No provider/model/paid/network/browser/device/database acceptance call was made. GitHub/Git transport is limited to the explicitly requested PR delivery.
+- No self-review, independent review, merge, CI, release, Pi SDK execution, or product acceptance was performed. Prior real-service and end-to-end blockers remain unchanged.
+
+R6 replacement delivery state
+- Implementation and permitted checks are complete; push/PR readback must succeed before the stage completion JSON is written. Exact delivery readback is appended after the source candidate is pushed; the final documentation-only head is bound by `.worker-stage-i7-fix-r6-r2.json` and the PR delivery note.
 
 Prior completion relay blocker (r1)
 - `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.

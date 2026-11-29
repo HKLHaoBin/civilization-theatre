@@ -57,6 +57,17 @@ refuses automatic re-execution of a technically blocked activation. Authority,
 cancellation, deadline, and recovery-proof failures remain local stop paths and
 cannot be converted into a stronger-root pause.
 
+Provider teardown retires request admission before clearing real bindings; a
+late request cannot interpret transferred ownership as permission to start Pi.
+Cleanup failures retain their exact pending owners and leave close retryable.
+Successful adapters/resources are not closed again when a sibling needs a
+retry, including the `act()` failure followed by host-close path. Cleanup errors
+retain the original exception/type-note behavior. Scripted shutdown can still
+close an existing worker, but cannot start a new one during shutdown.
+
+The journal byte bound applies before the first append as well as later ones;
+an oversized first event creates neither the journal nor its parent directory.
+
 ## Verification boundary
 
 The Issue #7 contract tests use only redacted strings, temporary metadata files,

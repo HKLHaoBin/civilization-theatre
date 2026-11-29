@@ -4,21 +4,25 @@ All provider output and credential values here are synthetic sentinels. These
 checks exercise the routing, redaction, and bounded journal seams only; they do
 not establish real-service or billing acceptance.
 """
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import queue
 import tempfile
 import threading
+from types import SimpleNamespace
 from typing import Any, cast
 import unittest
 
 from app.actors import ActorHost
+from app.actor_execution import ActorRunError, Attempt, ExecutionPolicy
 from app.credential_adapter import InMemoryCredentialAdapter
 from app.provider_adapter import (PiProviderAdapter, ProviderRouter,
                                    RealProviderAdapter)
 from app.real_provider import ProviderFault
 from app.real_settings import SettingsStore
 from app.redaction import exception_code, redact, safe_code
+from app.usage_accounting import UsageJournal, UsageJournalError
 
 
 SYNTHETIC_SECRET = 'SYNTHETIC_SECRET_SENTINEL'
@@ -70,6 +74,20 @@ class _FailingAdapter:
         raise RuntimeError('synthetic adapter close failure')
 
 
+class _RetryAdapter:
+    name = 'synthetic-retry-adapter'
+
+    def __init__(self, failures=1):
+        self.failures = failures
+        self.closed = 0
+
+    def close(self):
+        self.closed += 1
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError('synthetic retryable adapter close failure')
+
+
 class _RecordingAdapter:
     def __init__(self, name, events, *, close_error=None):
         self.name = name
@@ -104,9 +122,18 @@ def _bare_close_host(*, router=None, gateway=None, attempt=None):
     host._stop_worker = lambda: None
     host._closing = threading.Event()
     host._closed = False
+    host._provider_cleanup_pending = None
+    host._providers_retired = False
+    host._worker_cleanup_pending = False
+    host.cleanup_pending = False
+    host._local = threading.local()
+    host._authority = None
+    host._pending_threads = []
+    host._lease_cleanup_pending = False
+    host._lease_cleanups = []
+    host.execution_policy = ExecutionPolicy()
     host._attempt = attempt
     host._lifecycle_active = None
-    host._drain_lease_cleanups = lambda: None
     return host
 
 
@@ -121,6 +148,7 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(router.dm({'private': 'dm'}, None, 'v'), {'route': 'dm'})
         self.assertEqual(len(gateway.role_calls), 1)
         self.assertEqual(len(gateway.dm_calls), 1)
+        router.close()
         router.close()
         self.assertEqual(gateway.closed, 1)
 
@@ -156,6 +184,12 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(roles.closed, 1)
         self.assertEqual(dm.closed, 1)
 
+        roles.close_error = None
+        router.close()
+        router.close()
+        self.assertEqual(events, ['roles', 'dm', 'roles'])
+        self.assertEqual(roles.closed, 2)
+        self.assertEqual(dm.closed, 1)
 
     def test_unconfigured_real_router_fails_before_any_adapter_call(self):
         router = ProviderRouter('real')
@@ -165,14 +199,115 @@ class ProviderRoutingTests(unittest.TestCase):
             router.dm({}, None, None)
 
     def test_bound_real_router_blocks_legacy_pi_start_fallback(self):
-        host = cast(Any, object.__new__(ActorHost))
-        host.real_gateway = object()
-        host.provider_router = None
-        host._local = threading.local()
+        host = _bare_close_host(gateway=object())
         host._start = lambda: self.fail('real route must not start Pi')
         host.bind_provider_router(ProviderRouter('real'))
         with self.assertRaisesRegex(ProviderFault, 'REAL_UNCONFIGURED'):
             host._request({'synthetic': True})
+
+    def test_closing_real_host_rejects_late_request_without_starting_pi(self):
+        gateway = _Gateway()
+        host = _bare_close_host(router=ProviderRouter('real'), gateway=gateway)
+        host._start = lambda: self.fail('real shutdown must not start Pi')
+        host._closing.set()
+        host._take_provider_ownership()
+        for payload in ({'synthetic': 'late'}, {'op': 'close'}):
+            with self.subTest(payload=payload), self.assertRaisesRegex(
+                    ActorRunError, 'ACTOR_EXECUTION_CANCELLED'):
+                host._request(payload)
+
+    def test_attempt_call_race_after_owner_transfer_never_falls_back_to_pi(self):
+        ready = threading.Event()
+        enter_request = threading.Event()
+        request_entered = threading.Event()
+        owners_transferred = threading.Event()
+        finish_cleanup = threading.Event()
+        request_errors = []
+        caller_errors = []
+        close_errors = []
+        pi_starts = []
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+        attempt = Attempt(None, ExecutionPolicy())
+        host = _bare_close_host(router=ProviderRouter('real', roles=adapter, dm=adapter),
+                                gateway=gateway, attempt=attempt)
+
+        @contextmanager
+        def actor_scope(captured):
+            self.assertIs(captured, attempt)
+            ready.set()  # Attempt.call's provider-thread check has already passed.
+            if not enter_request.wait(3):
+                raise AssertionError('synthetic request gate timed out')
+            yield
+
+        host._authority = SimpleNamespace(_actor_attempt=actor_scope)
+        original_close = gateway.close
+
+        def close_gateway():
+            self.assertIsNone(host.provider_router)
+            self.assertIsNone(host.real_gateway)
+            owners_transferred.set()
+            if not finish_cleanup.wait(3):
+                raise AssertionError('synthetic cleanup gate timed out')
+            original_close()
+
+        def forbidden_start():
+            pi_starts.append(True)
+            raise AssertionError('real shutdown must not start Pi')
+
+        def late_request():
+            request_entered.set()
+            try:
+                return host._request({'synthetic': 'late'})
+            except BaseException as error:
+                request_errors.append(error)
+                raise
+
+        def caller():
+            try:
+                attempt.call(host, late_request)
+            except BaseException as error:
+                caller_errors.append(error)
+
+        def closer():
+            try:
+                host.close()
+            except BaseException as error:
+                close_errors.append(error)
+
+        gateway.close = close_gateway
+        host._start = forbidden_start
+        call_thread = threading.Thread(target=caller)
+        close_thread = threading.Thread(target=closer)
+        call_thread.start()
+        try:
+            self.assertTrue(ready.wait(3))
+            close_thread.start()
+            self.assertTrue(owners_transferred.wait(3))
+            self.assertTrue(host._closing.is_set())
+            enter_request.set()
+            self.assertTrue(request_entered.wait(3))
+        finally:
+            enter_request.set()
+            finish_cleanup.set()
+            call_thread.join(3)
+            if close_thread.ident is not None:
+                close_thread.join(3)
+            for thread in attempt.calls:
+                thread.join(3)
+
+        self.assertFalse(call_thread.is_alive())
+        self.assertFalse(close_thread.is_alive())
+        self.assertFalse(any(thread.is_alive() for thread in attempt.calls))
+        self.assertEqual(close_errors, [])
+        self.assertEqual(pi_starts, [])
+        self.assertEqual(len(request_errors), 1)
+        self.assertIsInstance(request_errors[0], ActorRunError)
+        self.assertEqual(request_errors[0].code, 'ACTOR_EXECUTION_CANCELLED')
+        self.assertEqual(caller_errors, [attempt.failure])
+        self.assertEqual(gateway.role_calls, [])
+        self.assertEqual(gateway.closed, 1)
+        self.assertTrue(host._closed)
 
     def test_bound_scripted_router_handles_dm_without_legacy_provider(self):
         calls = []
@@ -318,22 +453,134 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertTrue(host._closed)
         self.assertEqual(gateway.closed, 1)
 
-    def test_close_retry_does_not_reclose_transferred_provider_after_failure(self):
+    def test_repeated_cleanup_failure_stays_pending_without_reclosing_successes(self):
         gateway = _Gateway()
-        router = ProviderRouter('real', roles=_FailingAdapter())
+        adapter = _FailingAdapter()
+        router = ProviderRouter('real', roles=adapter)
         host = _bare_close_host(router=router, gateway=gateway,
                                 attempt=_AttemptProbe())
-
         with self.assertRaisesRegex(RuntimeError, 'synthetic adapter close failure'):
             host.close()
         self.assertFalse(host._closed)
         self.assertIsNone(host.provider_router)
         self.assertIsNone(host.real_gateway)
 
-        host.close()
-
-        self.assertTrue(host._closed)
+        host._attempt = None  # act() may finish before close is retried.
+        host._drain_lease_cleanups()
+        self.assertTrue(host.cleanup_pending)
+        with self.assertRaisesRegex(RuntimeError, 'synthetic adapter close failure'):
+            host.close()
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        self.assertEqual(host._provider_cleanup_pending, (router, None))
+        self.assertEqual(adapter.closed, 2)
         self.assertEqual(gateway.closed, 1)
+
+    def test_active_close_retry_preserves_pending_owner_and_retries_failed_adapter(self):
+        gateway = _Gateway()
+        adapter = _RetryAdapter()
+        dm = _RecordingAdapter('dm', [])
+        router = ProviderRouter('real', roles=adapter, dm=dm)
+        host = _bare_close_host(router=router, gateway=gateway,
+                                attempt=_AttemptProbe())
+        with self.assertRaisesRegex(RuntimeError, 'synthetic retryable adapter close failure'):
+            host.close()
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        self.assertIsNone(host.provider_router)
+        self.assertIsNone(host.real_gateway)
+        self.assertEqual(host._provider_cleanup_pending, (router, None))
+        self.assertEqual(adapter.closed, 1)
+        self.assertEqual(dm.closed, 1)
+        self.assertEqual(gateway.closed, 1)
+
+        host._attempt = None
+        host.close()
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertEqual(adapter.closed, 2)
+        self.assertEqual(dm.closed, 1)
+        self.assertEqual(gateway.closed, 1)
+
+    def test_active_close_retries_failed_gateway_directly_or_via_its_adapter(self):
+        for delegated in (False, True):
+            with self.subTest(delegated=delegated):
+                gateway = _Gateway(close_error=RuntimeError('synthetic gateway close failure'))
+                roles = _RecordingAdapter('roles', [])
+                dm = RealProviderAdapter(gateway) if delegated else None
+                router = ProviderRouter('real', roles=roles, dm=dm)
+                host = _bare_close_host(router=router, gateway=gateway,
+                                        attempt=_AttemptProbe())
+                with self.assertRaisesRegex(RuntimeError, 'synthetic gateway close failure'):
+                    host.close()
+                self.assertFalse(host._closed)
+                self.assertTrue(host.cleanup_pending)
+                self.assertEqual(host._provider_cleanup_pending,
+                                 (router, None) if delegated else (None, gateway))
+                gateway.close_error = None
+                host._attempt = None
+                host.close()
+                host.close()
+                self.assertTrue(host._closed)
+                self.assertFalse(host.cleanup_pending)
+                self.assertEqual(gateway.closed, 2)
+                self.assertEqual(roles.closed, 1)
+
+    def test_direct_stop_transfers_provider_ownership_before_later_close(self):
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        close_calls = []
+        original_close = router.close
+
+        def close_router():
+            close_calls.append(True)
+            return original_close()
+
+        router.close = close_router
+        host = _bare_close_host(router=router, gateway=gateway)
+        host._stop()
+        self.assertIsNone(host.provider_router)
+        self.assertIsNone(host.real_gateway)
+        host._start = lambda: self.fail('retired real provider must not start Pi')
+        with self.assertRaisesRegex(ActorRunError, 'ACTOR_EXECUTION_CANCELLED'):
+            host._request({'synthetic': 'after-stop'})
+        host._stop()
+        host.close()
+        host.close()
+        self.assertEqual(close_calls, [True])
+        self.assertEqual(gateway.closed, 1)
+        self.assertTrue(host._closed)
+
+    def test_act_failure_stop_then_close_does_not_double_close_provider(self):
+        for cleanup_fails in (False, True):
+            with self.subTest(cleanup_fails=cleanup_fails):
+                gateway = _Gateway()
+                adapter = _RetryAdapter(failures=int(cleanup_fails))
+                router = ProviderRouter('real', roles=adapter,
+                                        dm=RealProviderAdapter(gateway))
+                host = _bare_close_host(router=router, gateway=gateway)
+                original = ActorRunError('ACTOR_EXECUTION_CANCELLED')
+
+                def fail_act(*args, **kwargs):
+                    raise original
+
+                host._act = fail_act
+                with self.assertRaises(ActorRunError) as caught:
+                    host.act('synthetic-person')
+                self.assertIs(caught.exception, original)
+                self.assertEqual(adapter.closed, 1)
+                self.assertEqual(gateway.closed, 1)
+                self.assertEqual(host.cleanup_pending, cleanup_fails)
+                if cleanup_fails:
+                    self.assertEqual(original.__notes__, ['Cleanup also failed: RuntimeError'])
+                host.close()
+                host.close()
+                self.assertTrue(host._closed)
+                self.assertFalse(host.cleanup_pending)
+                self.assertEqual(adapter.closed, 2 if cleanup_fails else 1)
+                self.assertEqual(gateway.closed, 1)
 
     def test_stop_preserves_original_error_and_records_gateway_cleanup_failure(self):
         gateway = _Gateway(close_error=RuntimeError('synthetic gateway close failure'))
@@ -354,6 +601,115 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(worker_stops, ['worker'])
         self.assertEqual(caught.exception.__notes__,
                          ['Cleanup also failed: RuntimeError'])
+
+    def test_close_keeps_primary_cleanup_error_and_retries_all_failed_resources(self):
+        primary = RuntimeError('synthetic roles close failure')
+        roles = _RecordingAdapter('roles', [], close_error=primary)
+        dm = _RecordingAdapter('dm', [], close_error=ValueError('synthetic dm close failure'))
+        gateway = _Gateway(close_error=OSError('synthetic gateway close failure'))
+        host = _bare_close_host(router=ProviderRouter('real', roles=roles, dm=dm),
+                                gateway=gateway, attempt=_AttemptProbe())
+        worker_calls = []
+
+        def stop_worker():
+            worker_calls.append(True)
+            if len(worker_calls) == 1:
+                raise LookupError('synthetic worker close failure')
+
+        host._stop_worker = stop_worker
+        with self.assertRaises(RuntimeError) as caught:
+            host.close()
+        self.assertIs(caught.exception, primary)
+        self.assertEqual(primary.__notes__, ['Cleanup also failed: ValueError',
+                                            'Cleanup also failed: OSError',
+                                            'Cleanup also failed: LookupError'])
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        roles.close_error = dm.close_error = gateway.close_error = None
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertEqual((roles.closed, dm.closed, gateway.closed), (2, 2, 2))
+
+    def test_existing_scripted_worker_closes_gracefully_without_new_start(self):
+        host = _bare_close_host()
+        host.timeout = .1
+        host.worker_exit_code = None
+        requests = []
+
+        class Process:
+            returncode = None
+            stdout = stderr = None
+
+            def __init__(self):
+                self.stdin = self
+
+            def poll(self):
+                return self.returncode
+
+            def write(self, raw):
+                request = json.loads(raw)
+                requests.append(request)
+                host._responses.put(json.dumps({'id': request['id'], 'ok': True}))
+                self.returncode = 0
+
+            def flush(self):
+                pass
+
+            def wait(self, timeout):
+                return self.returncode
+
+            def close(self):
+                pass
+
+            def terminate(self):
+                raise AssertionError('graceful scripted close must not terminate')
+
+        host._process = Process()
+        host._stop_worker = ActorHost._stop_worker.__get__(host)
+        host._start = lambda: self.fail('shutdown must never start a worker')
+        host.close()
+        host.close()
+        self.assertEqual([request['op'] for request in requests], ['close'])
+        self.assertTrue(host._closed)
+        self.assertIsNone(host._process)
+        self.assertEqual(host.worker_exit_code, 0)
+
+    def test_failed_worker_stop_retains_original_process_for_retry(self):
+        gateway = _Gateway()
+        host = _bare_close_host(gateway=gateway, attempt=_AttemptProbe())
+
+        class Process:
+            stdin = stdout = stderr = None
+            returncode = None
+            stops = 0
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.stops += 1
+                if self.stops == 1:
+                    raise RuntimeError('synthetic process stop failure')
+                self.returncode = 0
+
+            def wait(self, timeout):
+                return self.returncode
+
+        process = Process()
+        host._process = process
+        host._stop_worker = ActorHost._stop_worker.__get__(host)
+        with self.assertRaisesRegex(RuntimeError, 'synthetic process stop failure'):
+            host.close()
+        self.assertIs(host._process, process)
+        self.assertTrue(host.cleanup_pending)
+        self.assertFalse(host._closed)
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertIsNone(host._process)
+        self.assertEqual(process.stops, 2)
+        self.assertEqual(gateway.closed, 1)
 
 
 class CredentialAndSettingsTests(unittest.TestCase):
@@ -405,6 +761,40 @@ class CredentialAndSettingsTests(unittest.TestCase):
                 store.usage(conflicting)
             self.assertNotIn(SYNTHETIC_SECRET, store.usage_path.read_text())
 
+    def test_usage_journal_rejects_oversized_first_append_without_writing(self):
+        event = dict(event='request_started', kind='roles',
+                     request_id='c' * 32, request_index=1,
+                     input_tokens=None, output_tokens=None, cost=None,
+                     billing_status='UNKNOWN')
+        encoded = (json.dumps(event, sort_keys=True, ensure_ascii=False,
+                              separators=(',', ':')) + '\n').encode('utf-8')
+        for bound in (1, len(encoded) - 1):
+            with self.subTest(bound=bound), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'missing-parent' / 'usage.jsonl'
+                journal = UsageJournal(path, max_bytes=bound)
+                with self.assertRaisesRegex(UsageJournalError, 'USAGE_FILE_LIMIT'):
+                    journal.append(event)
+                self.assertFalse(path.exists())
+                self.assertFalse(path.parent.exists())
+                self.assertEqual(journal.rows(), [])
+
+    def test_usage_journal_exact_first_append_limit_preserves_duplicate_and_next_bound(self):
+        event = dict(event='request_started', kind='roles',
+                     request_id='c' * 32, request_index=1,
+                     input_tokens=None, output_tokens=None, cost=None,
+                     billing_status='UNKNOWN')
+        encoded = (json.dumps(event, sort_keys=True, ensure_ascii=False,
+                              separators=(',', ':')) + '\n').encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'usage.jsonl'
+            journal = UsageJournal(path, max_bytes=len(encoded))
+            self.assertTrue(journal.append(event)['written'])
+            self.assertTrue(journal.append(dict(event))['duplicate'])
+            self.assertEqual(path.read_bytes(), encoded)
+            with self.assertRaisesRegex(UsageJournalError, 'USAGE_FILE_LIMIT'):
+                journal.append(dict(event, request_id='d' * 32))
+            self.assertEqual(path.read_bytes(), encoded)
+            self.assertEqual(journal.rows(), [event])
 
 class RedactionAndPauseContractTests(unittest.TestCase):
     def test_secret_values_and_untrusted_error_codes_are_redacted(self):
