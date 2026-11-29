@@ -471,6 +471,7 @@ class Adjudicator:
             return receipt
         retryable = {'STALE_PREVIEW', 'SUPERSEDED_DECISION'}
         for attempt in range(3):
+            crisis_optin_rejection = False
             try:
                 receipt = self._execution_receipt(person_id, intent_id, execution)
                 if receipt is not None:
@@ -482,6 +483,7 @@ class Adjudicator:
                 latest = history[-1] if history else None
                 if latest and latest['decision']['base_revision'] == state['revision'] and latest['decision']['world_id'] == state['world_id']:
                     version = latest['version']
+                    decision = latest['decision']
                 else:
                     context = {'proposal':self._freeze(proposal), 'world':state}
                     if 'projects' in state:
@@ -496,6 +498,11 @@ class Adjudicator:
                         context['opt_in_effect_protocol'] = protocol
                     decision = provider(context)
                     version = self.record(person_id, intent_id, decision, execution=execution)
+                crisis_optin_rejection = (
+                    not _crisis_optin(state)
+                    and any(type(effect) is dict
+                            and effect.get('action') in _CRISIS_TRACE_ACTIONS
+                            for effect in decision['effects']))
                 from .world import DomainActionError
                 try:
                     self.preview(person_id, intent_id, version, execution=execution)
@@ -520,6 +527,9 @@ class Adjudicator:
                         continue
                     if isinstance(error, WorldError) and error.code == 'WORLD_PAUSED':
                         raise error
+                    if (isinstance(error, WorldError) and error.code == 'UNSUPPORTED'
+                            and crisis_optin_rejection):
+                        raise
                     if isinstance(error, WorldError) and error.code in {'UNSUPPORTED', 'ADJUDICATION_UNSUPPORTED'}:
                         self.world.technical_pause('ADJUDICATION_UNSUPPORTED', execution=execution)
                         raise WorldError('ADJUDICATION_UNSUPPORTED', '后果执行能力未实现，整局技术暂停') from None

@@ -1,13 +1,13 @@
 Issue #6 crisis response, death, and succession — contributor implementation receipt
 
 Stage
-- Relay stage: i6-fix-r4-20261129
-- Child session: local-bde26400af6d50f668b4a649e8fb93fc0a04a0730f41a02a332030df55497cf0
+- Relay stage: i6-fix-r5-20261129
+- Child session: local-e1b0d4b67ca1b548b202332beabe1d05ff158f024a2040841bf2b1c61f3e41ba
 - Worktree: D:/Dev/src/civilization-theatre-workers/i6
 - Branch: issue/i6
-- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / 90795eb9297b45cf47cd7fd431d0c48438948043
-- Relay prompt candidate head: a1993e8251829ff30c5449890a7403ea335a0e0d; the preserved checkout already contained the verified R2 commits through f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65.
-- PR base/head read back at R4 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / 90795eb9297b45cf47cd7fd431d0c48438948043
+- Base/head at R5 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / c45fea50e3720f68daa189367d01cdc6e71f1fad
+- Candidate head read back before the R5 edit: c45fea50e3720f68daa189367d01cdc6e71f1fad.
+- PR base/head read back at R5 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / c45fea50e3720f68daa189367d01cdc6e71f1fad
 - Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
 
 Implemented
@@ -50,6 +50,16 @@ R4 fixes
 - Restored the full d982 I3 heartbeat/reopen regression file, including original-permit early retry, post-backoff deadline/no-redispatch, clean stop/join, exact 90-day pause, cold reopen identity, and continuation beyond horizon. The legacy fixture refreshes the checked-in geography source digest without weakening its assertions.
 - Added focused redacted R4 coverage for public trace boundaries, non-opt-in validation/compile/apply/staging/commit behavior, and registered target-error rejection projection.
 
+R5 fix
+- Adjudicator.resolve() now identifies a decision containing a non-opt-in crisis guard and re-raises that guard's UNSUPPORTED rejection instead of converting it to ADJUDICATION_UNSUPPORTED or technical_pause(). The existing conversion remains active for ordinary unsupported adjudication effects and real provider failures.
+- Added app/tests/test_i6_fix_r5.py coverage for crisis_message, crisis_command, and crisis_respond on a corrected legacy p04/v1 scenario. Each action returns UNSUPPORTED and leaves the world running without a technical diagnostic.
+
+Exact R5 validation commands and exits
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_issue3_heartbeat_reopen -q — exit 0; 28 tests passed.
+- python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- git diff --check — exit 0.
+- Deterministic preservation probe — ordinary unsupported returned ADJUDICATION_UNSUPPORTED with technical_paused; provider failure returned ADJUDICATION_FAILED with technical_paused.
+
 Exact validation commands and exits
 - python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_issue3_heartbeat_reopen -q — exit 0; 27 tests passed.
 - python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
@@ -69,6 +79,7 @@ Existing-suite results and blockers
 - python3 -m unittest app.tests.test_lifecycle_product1087 -q — exit 1 under the configured Python 3.14.9 because the suite's Python-version-sensitive AST marker expects an older ast.dump shape (`keywords=[]`). The available Python 3.10.6 interpreter cannot import the current tree because coordinator startup fails at the pre-existing `SQLITE_BUSY` consumer-capture key. Full P09 product coverage is therefore unverified locally.
 - ruff check app/world.py app/adjudication.py — exit 1 on the existing codebase lint baseline (196 findings in this run, including import/order, broad-exception, and dict-constructor findings). The focused regression file passes.
 - Existing baseline scenario/P09 evidence and Python-version-sensitive suite blockers from the implementation stage remain unverified; no new claim is made for those layers.
+- python3 -m unittest app.tests.test_adjudication -q — exit 1; 13 setup errors from the pre-existing default iron-4 geography SOURCE_DRIFT digest mismatch; no R5 assertion failure was reached.
 - No application live provider, model, browser, device, VM, CI, paid call, external database, or release packaging action was run.
 - No review, self-review, merge, force-push, or history rewrite was performed.
 
@@ -92,6 +103,7 @@ Intended files
 - app/tests/test_i6_fix_r3.py
 - app/coordinator_scheduler.py
 - app/tests/test_i6_fix_r4.py
+- app/tests/test_i6_fix_r5.py
 - app/tests/test_issue3_heartbeat_reopen.py
 - WORKER-RECEIPT.md
 
@@ -107,6 +119,9 @@ Not staged by design
 - .worker-stage-i6-fix-r4.json
 - WORKER-FIX-PROMPT-R4.md
 - WORKER-STAGE-i6-fix-r4.log
+- WORKER-FIX-PROMPT-R5.md
+- WORKER-STAGE-i6-fix-r5.log
+- .worker-stage-i6-fix-r5.json
 - .worker-stage-i6-r1.json
 - .worker-stage-i6-fix-r2.json
 - Any cache, scratch, credential, environment, database, or build output.
