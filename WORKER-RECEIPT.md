@@ -5,7 +5,7 @@ Worktree
 - Branch: issue/i2
 - Base HEAD at entry: d61844164ea34eb42dc5b99c7cb72ef1d97c6b3a
 - Issue: https://github.com/HKLHaoBin/civilization-theatre/issues/2
-- Stage: i2-implementation-r1-20261129
+- Stage: i2-fix-r1-20261129
 
 Prerequisites read before editing
 - D:/Dev/src/civilization-theatre/handoffs/issue-2-cold-start-world-import.md
@@ -69,9 +69,10 @@ Review status
 - No merge or self-review performed.
 
 External delivery
-- Commit: 45530ac3f5794c371cc831613c58b1ea20b89c42
-- Remote branch: origin/issue/i2 at 45530ac3f5794c371cc831613c58b1ea20b89c42
+- Commit: 1f926c28648a40c972e9109fbac4e69353e8d5ce
+- Remote branch: origin/issue/i2 at 1f926c28648a40c972e9109fbac4e69353e8d5ce
 - PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
-- PR state at readback: OPEN; headRefName issue/i2; baseRefName main; headRefOid 45530ac3f5794c371cc831613c58b1ea20b89c42
+- PR state at readback: OPEN; headRefName issue/i2; baseRefName main; headRefOid 1f926c28648a40c972e9109fbac4e69353e8d5ce
+- PR update comment: https://github.com/HKLHaoBin/civilization-theatre/pull/16#issuecomment-7261465964
 - Issue #2 remains OPEN; PR #13 was already merged as unrelated I3 history and was not rewritten.
-- Completion relay JSON: D:/Dev/src/civilization-theatre-workers/i2/.worker-stage-i2-r1.json
+- Completion relay JSON: D:/Dev/src/civilization-theatre-workers/i2/.worker-stage-i2-fix-r1.json
