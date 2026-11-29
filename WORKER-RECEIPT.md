@@ -53,3 +53,35 @@ Recovery continuation: i2-fix-r2-recovery-20261129
 - Revalidated py_compile for the changed source/tests and `git diff --check`; both exited 0.
 - Independent review remains not-started; no merge or self-review was performed.
 - Recovery delivery head and PR readback are written only after the recovery receipt commit is pushed and the remote is queried again.
+
+R3 constrained fix continuation: i2-fix-r3-20261129
+
+- Fixed `_lc_split_top_field()` live-ledger ownership: successful returned
+  slices, extracted field strings, decoded key/entry material, result tuples,
+  and their carriers stay paid after return. The trusted cold callers release
+  each group only after its aliases are gone; exceptional debt remains
+  poisoned and unreleasable.
+- Added the near-1 MiB live-material regression. It verifies refusal above
+  the 16 MiB ledger limit, retained debt, and stable post-poison refusal.
+- Restored `test_frozen_p071_database_is_not_migrated_or_given_scenario_identity`
+  as an in-tree v1-shaped compatibility regression. It asserts exact legacy
+  readback, no scenario identity migration, immutable bytes, same-pack
+  readback, and explicit scenario mismatch refusal.
+- Source/test commit pushed: `e4b0af9931a07aa20d2ef11440fd4ca517093528`.
+- Remote `issue/i2` read back at that exact source/test head before this receipt update.
+- PR #16 remains OPEN: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+
+R3 local validation
+
+- `app.tests.test_i2_cold_import` — 14 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 4 tests passed.
+- Focused server bounded-step and continuous-horizon selectors — 2 tests passed.
+- `py_compile` for the changed source/test set and preserved I2/I3 modules —
+  exit 0.
+- `git diff --check` — exit 0.
+- Product-pack route tests were attempted but blocked before test execution by
+  the absent in-tree `generation-manifest.json`; no manifest was fabricated.
+- No independent review, merge, CI, product generation, live/paid/network/
+  model/browser/device operation, or external database service was used.
