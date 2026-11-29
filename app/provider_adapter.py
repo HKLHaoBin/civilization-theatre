@@ -34,6 +34,8 @@ class RealProviderAdapter:
                                       for name in ('role', 'dm')):
             raise ValueError('INVALID_REAL_PROVIDER_ADAPTER')
         self.gateway = gateway
+        self._close_lock = RLock()
+        self._closed = False
 
     def role(self, request, attempt=None):
         return self.gateway.role(request, attempt)
@@ -42,9 +44,13 @@ class RealProviderAdapter:
         return self.gateway.dm(payload, attempt, expected_version)
 
     def close(self):
-        closer = getattr(self.gateway, 'close', None)
-        if closer is not None:
-            closer()
+        with self._close_lock:
+            if self._closed:
+                return
+            closer = getattr(self.gateway, 'close', None)
+            if closer is not None:
+                closer()
+            self._closed = True
 
 
 class PiProviderAdapter:
@@ -69,6 +75,23 @@ class PiProviderAdapter:
     def close(self):
         if self._close_call is not None:
             self._close_call()
+
+
+class _DispatchLease:
+    __slots__ = ('router', 'adapter', 'state')
+
+    def __init__(self, router, adapter):
+        self.router = router
+        self.adapter = adapter
+        self.state = 'admitted'
+
+    def admit_call(self):
+        with self.router._close_lock:
+            if self.state != 'admitted':
+                raise ProviderFault('PROVIDER_ROUTER_CLOSED')
+            # Retirement may happen after admission. The adapter remains owned
+            # by this lease until the call boundary is crossed.
+            self.state = 'invoking'
 
 
 class ProviderRouter:
@@ -97,6 +120,8 @@ class ProviderRouter:
         self._close_pending = tuple(pending)
         self._generation = 0
         self._dispatches = 0
+        self._dispatch_leases = set()
+        self._deferred_resources = []
         self._retired = False
         self._closed = False
 
@@ -128,39 +153,127 @@ class ProviderRouter:
     def _begin_dispatch(self, adapter, generation):
         """Fence a captured route immediately before the adapter call.
 
-        The close lock protects only the route state and this short ownership
-        transition. It is deliberately not held while the provider performs
-        synchronous or cancellation-sensitive I/O.
+        The close lock protects the route state and the pre-invocation lease.
+        The lease lets cancellation retire the router without closing an
+        adapter whose captured call has not crossed its invocation boundary.
         """
         with self._close_lock:
             if (self._retired or self._closed
                     or generation != self._generation):
                 raise ProviderFault('PROVIDER_ROUTER_CLOSED')
+            lease = _DispatchLease(self, adapter)
+            self._dispatch_leases.add(lease)
             self._dispatches += 1
+            return lease
 
-    def _end_dispatch(self):
+    def _end_dispatch(self, lease):
         with self._close_lock:
-            self._dispatches -= 1
+            if lease in self._dispatch_leases:
+                self._dispatch_leases.remove(lease)
+                self._dispatches -= 1
             if (self._retired and not self._close_pending
                     and self._dispatches == 0):
                 self._closed = True
 
+    @staticmethod
+    def _owns_resource(adapter, resource):
+        return adapter is resource or getattr(adapter, 'gateway', None) is resource
+
+    def _is_deferred_locked(self, adapter):
+        return any(self._owns_resource(adapter, resource)
+                   for resource in self._deferred_resources)
+
+    def defer_close(self, resource):
+        """Keep a resource-owned adapter pending across a direct call fence."""
+        with self._cleanup_lock:
+            with self._close_lock:
+                if not any(item is resource for item in self._deferred_resources):
+                    self._deferred_resources.append(resource)
+
+    def release_deferred_close(self, resource):
+        with self._cleanup_lock:
+            with self._close_lock:
+                self._deferred_resources = [
+                    item for item in self._deferred_resources if item is not resource]
+
+    def close_resource(self, resource):
+        """Cancel one owned resource without closing unrelated routes.
+
+        Returns ``closed`` when an owned adapter was closed, ``blocked`` when
+        an admitted pre-invocation lease still protects it, and ``missing``
+        when this router does not own the resource.
+        """
+        with self._cleanup_lock:
+            with self._close_lock:
+                all_adapters = tuple(adapter for adapter in
+                                     (self.roles, self.dm_adapter, self.pi)
+                                     if adapter is not None)
+                if not any(self._owns_resource(adapter, resource)
+                           for adapter in all_adapters):
+                    return 'missing'
+                if self._closed:
+                    return 'closed'
+                leases = tuple(self._dispatch_leases)
+                adapters = tuple(adapter for adapter in self._close_pending
+                                 if self._owns_resource(adapter, resource)
+                                 and not any(lease.adapter is adapter
+                                             and lease.state == 'admitted'
+                                             for lease in leases)
+                                 and not self._is_deferred_locked(adapter))
+                if not adapters:
+                    return 'blocked'
+            failures = []
+            for adapter in adapters:
+                closer = getattr(adapter, 'close', None)
+                if closer is None:
+                    succeeded = True
+                else:
+                    try:
+                        closer()
+                    except BaseException as error:
+                        failures.append(error)
+                        succeeded = False
+                    else:
+                        succeeded = True
+                if succeeded:
+                    with self._close_lock:
+                        self._close_pending = tuple(
+                            item for item in self._close_pending if item is not adapter)
+            with self._close_lock:
+                if (self._retired and not self._close_pending
+                        and self._dispatches == 0):
+                    self._closed = True
+            if failures:
+                primary = failures[0]
+                for cleanup_error in failures[1:]:
+                    primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+                raise primary
+            return 'closed'
+
+    def _invoke(self, adapter, lease, method, *args):
+        target = getattr(adapter, method)
+        lease.admit_call()
+        return target(*args)
+
     def _dispatch(self, kind, call):
         adapter, generation = self._capture(kind)
-        self._begin_dispatch(adapter, generation)
+        lease = self._begin_dispatch(adapter, generation)
         try:
-            return call(adapter)
+            return call(adapter, lease)
         finally:
-            self._end_dispatch()
+            self._end_dispatch(lease)
 
     def role(self, request, attempt=None):
         return self._dispatch(
-            ROLE_ROUTE, lambda adapter: adapter.role(request, attempt))
+            ROLE_ROUTE,
+            lambda adapter, lease: self._invoke(
+                adapter, lease, 'role', request, attempt))
 
     def dm(self, payload, attempt=None, expected_version=None):
         return self._dispatch(
             DM_ROUTE,
-            lambda adapter: adapter.dm(payload, attempt, expected_version))
+            lambda adapter, lease: self._invoke(
+                adapter, lease, 'dm', payload, attempt, expected_version))
 
     def retire(self):
         """Reject new dispatches before teardown closes owned adapters."""
@@ -200,12 +313,18 @@ class ProviderRouter:
                     self._generation += 1
                 if self._closed:
                     return None
-                adapters = self._close_pending
-            pending = []
+                leases = tuple(self._dispatch_leases)
+                adapters = tuple(adapter for adapter in self._close_pending
+                                 if not any(lease.adapter is adapter
+                                            and lease.state == 'admitted'
+                                            for lease in leases)
+                                 and not self._is_deferred_locked(adapter))
+                pending = list(self._close_pending)
             cleanup_failures = []
             for adapter in adapters:
                 closer = getattr(adapter, 'close', None)
                 if closer is None:
+                    pending.remove(adapter)
                     continue
                 try:
                     closer()
@@ -213,8 +332,9 @@ class ProviderRouter:
                     # One route must not prevent the other owned adapters from
                     # releasing their resources. A failed adapter remains the
                     # only pending owner for the next close attempt.
-                    pending.append(adapter)
                     cleanup_failures.append(error)
+                else:
+                    pending.remove(adapter)
             with self._close_lock:
                 self._close_pending = tuple(pending)
                 if not pending and self._dispatches == 0:

@@ -79,6 +79,27 @@ R9 recovery permitted checks and exits
 - `git diff --check` — exit 0.
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
+R10 constrained fix and validation
+- Stage: `i7-fix-r10-20261129`; child session: `local-d1561fe7d1678c518fa7007798f0dd765499bf86d9195cf807b6a37a685103c8`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `90ae0d996ee54a4a3f8a5fa49a0cf48a92393892`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, stash, overwrite, merge, or rebase was performed.
+- `_dispatch_real_gateway()` now resolves and admits the captured role/DM method under the host ownership fence before provider I/O. A concurrent close cannot close a gateway while a delayed descriptor is still before the call boundary; a dispatch captured after retirement still fails closed.
+- `ProviderRouter._dispatch()` now owns a pre-invocation lease. Retirement remains non-blocking, but adapter close is deferred while a captured role/DM call is delayed before invocation; hung in-flight adapters remain retryable pending cleanup.
+- Lifecycle cancellation uses the router's resource ownership when the production adapter delegates the same gateway. `RealProviderAdapter.close()` is idempotent, so `_cancel_lifecycle()` and router cleanup close the production gateway once while preserving unrelated adapter cleanup order and retryability.
+- Direct in-flight dispatch cleanup records successful gateway close, removes the pending owner when the last captured call exits, refreshes `cleanup_pending`, and permits the host to become closed without a second gateway close.
+- Added focused fake/redacted regressions at the actual role/DM boundary for direct gateway and ProviderRouter dispatch, lifecycle single-close ownership, and successful post-close pending cleanup. Prior I7/I3 routing, cancellation, retry, journal, redaction, pause, and heartbeat surfaces were not otherwise changed.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R10 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 41 fake/redacted Issue #7 contract tests passed.
+- The five new provider-boundary/lifecycle regressions were repeated together 25 times — exit 0 on every repetition; 125 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 59 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM settings tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
 - Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local `f5494957cc7cd2070a70b6d111d03b8a9ccc6fa0`; required current base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.

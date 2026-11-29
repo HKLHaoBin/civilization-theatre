@@ -28,6 +28,14 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
+class _GatewayDispatchLease:
+    __slots__ = ('gateway', 'state')
+
+    def __init__(self, gateway):
+        self.gateway = gateway
+        self.state = 'admitted'
+
+
 class ActorHost:
     def __init__(self, world, db_path, *, adjudicator=None, dm_provider=None, execution_policy=None):
         if execution_policy is not None and type(execution_policy) is not ExecutionPolicy:
@@ -62,6 +70,8 @@ class ActorHost:
         self._provider_cleanup_pending = None
         self._provider_generation = 0
         self._provider_dispatches = 0
+        self._provider_dispatch_leases: list[_GatewayDispatchLease] = []
+        self._provider_closed_gateways: list[object] = []
         self._providers_retired = False
         self._worker_cleanup_pending = False
         self._closing = threading.Event()
@@ -406,15 +416,36 @@ class ActorHost:
         """Invoke a captured direct gateway only while its ownership is live."""
         lock = getattr(self, '_worker_lock', None)
         started = False
+        lease = None
+        target = None
 
         def begin():
-            nonlocal started
+            nonlocal started, lease, target
             if (gateway is not getattr(self, 'real_gateway', None)
                     or generation != getattr(self, '_provider_generation', 0)):
                 raise ActorRunError('ACTOR_EXECUTION_CANCELLED')
             self._check_request_open()
+            if kind not in ('role', 'dm'):
+                raise ValueError('INVALID_REAL_GATEWAY_ROUTE')
+            lease = _GatewayDispatchLease(gateway)
+            self._provider_dispatch_leases = list(
+                getattr(self, '_provider_dispatch_leases', ()))
+            self._provider_dispatch_leases.append(lease)
             self._provider_dispatches = getattr(self, '_provider_dispatches', 0) + 1
             started = True
+            try:
+                # Resolve the actual bound method while ownership is still
+                # protected. A delayed descriptor cannot be retired underneath
+                # this dispatch before the call boundary is reached.
+                target = getattr(gateway, kind)
+                lease.state = 'invoking'
+            except BaseException:
+                assert lease is not None
+                self._provider_dispatch_leases.remove(lease)
+                self._provider_dispatches -= 1
+                started = False
+                self._refresh_cleanup_pending()
+                raise
 
         if lock is None:
             begin()
@@ -422,20 +453,23 @@ class ActorHost:
             with lock:
                 begin()
         try:
-            if kind == 'role':
-                return gateway.role(*args)
-            if kind == 'dm':
-                return gateway.dm(*args)
-            raise ValueError('INVALID_REAL_GATEWAY_ROUTE')
+            assert target is not None
+            return target(*args)
         finally:
             if started:
+                assert lease is not None
                 if lock is None:
                     self._provider_dispatches -= 1
+                    self._provider_dispatch_leases.remove(lease)
                     self._refresh_cleanup_pending()
+                    self._maybe_finalize_closed_locked()
                 else:
                     with lock:
                         self._provider_dispatches -= 1
+                        self._provider_dispatch_leases.remove(lease)
+                        self._finish_gateway_dispatch_locked(gateway)
                         self._refresh_cleanup_pending()
+                        self._maybe_finalize_closed_locked()
 
     def _request(self, payload):
         router, gateway, generation = self._provider_binding_snapshot()
@@ -476,6 +510,58 @@ class ActorHost:
             self._stop()
             raise RuntimeError('PI_WORKER_PROTOCOL_ERROR: invalid or unsuccessful reply')
         return response.get('result', response)
+
+    def _gateway_closed_locked(self, gateway):
+        return any(item is gateway for item in
+                   getattr(self, '_provider_closed_gateways', ()))
+
+    def _record_gateway_closed(self, gateway):
+        lock = getattr(self, '_worker_lock', None)
+        if lock is None:
+            closed = getattr(self, '_provider_closed_gateways', None)
+            if closed is None:
+                closed = self._provider_closed_gateways = []
+            if not any(item is gateway for item in closed):
+                closed.append(gateway)
+            return
+        with lock:
+            closed = getattr(self, '_provider_closed_gateways', None)
+            if closed is None:
+                closed = self._provider_closed_gateways = []
+            if not any(item is gateway for item in closed):
+                closed.append(gateway)
+
+    def _has_gateway_dispatch_locked(self, gateway, *, state=None):
+        leases = getattr(self, '_provider_dispatch_leases', ())
+        return any(lease.gateway is gateway
+                   and (state is None or lease.state == state)
+                   for lease in leases)
+
+    def _finish_gateway_dispatch_locked(self, gateway):
+        pending = getattr(self, '_provider_cleanup_pending', None)
+        if (pending is not None and pending[1] is gateway
+                and not self._has_gateway_dispatch_locked(gateway)
+                and self._gateway_closed_locked(gateway)):
+            self._provider_cleanup_pending = ((pending[0], None)
+                                               if pending[0] is not None else None)
+        router = getattr(self, 'provider_router', None)
+        if router is None and pending is not None:
+            router = pending[0]
+        if (router is not None and not self._has_gateway_dispatch_locked(gateway)):
+            release = getattr(router, 'release_deferred_close', None)
+            if callable(release):
+                release(gateway)
+
+    def _maybe_finalize_closed_locked(self):
+        if (getattr(self, '_closing', None) is None
+                or not self._closing.is_set()
+                or self.cleanup_pending
+                or getattr(self, '_process', None) is not None
+                or getattr(self, '_worker_cleanup_pending', False)
+                or getattr(self, '_pending_threads', ())
+                or getattr(self, '_lease_cleanup_pending', False)):
+            return
+        self._closed = True
 
     def _take_provider_ownership(self):
         """Retire routing and retain the exact owners until cleanup succeeds.
@@ -534,6 +620,11 @@ class ActorHost:
                     for adapter in (getattr(router, 'roles', None),
                                     getattr(router, 'dm_adapter', None),
                                     getattr(router, 'pi', None)))
+                if (router_closes_gateway and gateway is not None
+                        and self._has_gateway_dispatch_locked(gateway, state='admitted')):
+                    defer = getattr(router, 'defer_close', None)
+                    if callable(defer):
+                        defer(gateway)
             pending_router = None
             pending_gateway = None
             if router is not None:
@@ -547,14 +638,26 @@ class ActorHost:
                         pending_router = router
             # A delegated gateway is retried only through its pending adapter.
             if gateway is not None and not router_closes_gateway:
-                try:
-                    gateway.close()
-                except BaseException as error:
+                with self._worker_lock:
+                    active_dispatch = self._has_gateway_dispatch_locked(gateway)
+                    admitted_dispatch = self._has_gateway_dispatch_locked(
+                        gateway, state='admitted')
+                    already_closed = self._gateway_closed_locked(gateway)
+                if admitted_dispatch:
                     pending_gateway = gateway
-                    cleanup_failures.append(error)
-                else:
-                    if getattr(self, '_provider_dispatches', 0):
+                elif already_closed:
+                    if active_dispatch:
                         pending_gateway = gateway
+                else:
+                    try:
+                        gateway.close()
+                    except BaseException as error:
+                        pending_gateway = gateway
+                        cleanup_failures.append(error)
+                    else:
+                        self._record_gateway_closed(gateway)
+                        if active_dispatch:
+                            pending_gateway = gateway
             with self._worker_lock:
                 self._worker_cleanup_pending = True
             try:
@@ -1033,7 +1136,26 @@ class ActorHost:
         # currently blocked in synchronous IO, even when there is no actor.
         active = self._lifecycle_active
         if active is not None and active[0] is captured_root:
-            active[2].close()
+            gateway = active[2]
+            with self._worker_lock:
+                if self._has_gateway_dispatch_locked(gateway, state='admitted'):
+                    return
+                if self._gateway_closed_locked(gateway):
+                    return
+                router = getattr(self, 'provider_router', None)
+                pending = getattr(self, '_provider_cleanup_pending', None)
+                if router is None and pending is not None:
+                    router = pending[0]
+            if router is not None:
+                cancel = getattr(router, 'close_resource', None)
+                if callable(cancel):
+                    status = cancel(gateway)
+                    if status in ('closed', 'blocked'):
+                        if status == 'closed':
+                            self._record_gateway_closed(gateway)
+                        return
+            gateway.close()
+            self._record_gateway_closed(gateway)
 
     def resolve_lifecycle_jobs(self, captured_root):
         """Root worker business, without an actor, inherited session or HTTP API.

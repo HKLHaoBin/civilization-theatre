@@ -125,6 +125,100 @@ class _BlockingAdapter:
         self.close_seen.set()
 
 
+class _BoundaryAdapter:
+    name = 'synthetic-boundary-adapter'
+
+    def __init__(self):
+        self.role_lookup = threading.Event()
+        self.dm_lookup = threading.Event()
+        self.release_lookup = threading.Event()
+        self.close_seen = threading.Event()
+        self.closed = 0
+        self.calls = []
+
+    def _role(self, request, attempt):
+        self.calls.append(('role', request, attempt))
+        return {'route': 'boundary-role'}
+
+    def _dm(self, payload, attempt, expected_version):
+        self.calls.append(('dm', payload, attempt, expected_version))
+        return {'route': 'boundary-dm'}
+
+    @property
+    def role(self):
+        self.role_lookup.set()
+        if not self.release_lookup.wait(3):
+            raise AssertionError('synthetic role lookup gate timed out')
+        return self._role
+
+    @property
+    def dm(self):
+        self.dm_lookup.set()
+        if not self.release_lookup.wait(3):
+            raise AssertionError('synthetic dm lookup gate timed out')
+        return self._dm
+
+    def close(self):
+        self.closed += 1
+        self.close_seen.set()
+
+
+class _BoundaryGateway:
+    def __init__(self):
+        self.role_lookup = threading.Event()
+        self.dm_lookup = threading.Event()
+        self.release_lookup = threading.Event()
+        self.close_seen = threading.Event()
+        self.closed = 0
+        self.role_calls = []
+        self.dm_calls = []
+
+    def _role(self, request, attempt):
+        self.role_calls.append((request, attempt))
+        return {'route': 'boundary-role'}
+
+    def _dm(self, payload, attempt, expected_version):
+        self.dm_calls.append((payload, attempt, expected_version))
+        return {'route': 'boundary-dm'}
+
+    @property
+    def role(self):
+        self.role_lookup.set()
+        if not self.release_lookup.wait(3):
+            raise AssertionError('synthetic gateway role lookup gate timed out')
+        return self._role
+
+    @property
+    def dm(self):
+        self.dm_lookup.set()
+        if not self.release_lookup.wait(3):
+            raise AssertionError('synthetic gateway dm lookup gate timed out')
+        return self._dm
+
+    def close(self):
+        self.closed += 1
+        self.close_seen.set()
+
+
+class _BlockingGateway(_Gateway):
+    def __init__(self):
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def role(self, request, attempt):
+        self.entered.set()
+        if not self.release.wait(3):
+            raise AssertionError('synthetic gateway call gate timed out')
+        return super().role(request, attempt)
+
+    def dm(self, payload, attempt, expected_version):
+        self.entered.set()
+        if not self.release.wait(3):
+            raise AssertionError('synthetic gateway call gate timed out')
+        return super().dm(payload, attempt, expected_version)
+
+
 class _AttemptProbe:
     def __init__(self):
         self.cancelled = []
@@ -226,6 +320,8 @@ def _bare_close_host(*, router=None, gateway=None, attempt=None):
     host._provider_cleanup_pending = None
     host._provider_generation = 0
     host._provider_dispatches = 0
+    host._provider_dispatch_leases = []
+    host._provider_closed_gateways = []
     host._providers_retired = False
     host._worker_cleanup_pending = False
     host.cleanup_pending = False
@@ -451,6 +547,60 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(gateway.role_calls, [])
         self.assertTrue(host._closed)
 
+    def test_router_close_defers_adapter_until_captured_role_or_dm_crosses_boundary(self):
+        for kind in ('role', 'dm'):
+            with self.subTest(kind=kind):
+                adapter = _BoundaryAdapter()
+                router = ProviderRouter('real', roles=adapter, dm=adapter)
+                errors = []
+
+                def dispatch():
+                    try:
+                        if kind == 'role':
+                            router.role({'synthetic': 'boundary'}, None)
+                        else:
+                            router.dm({'synthetic': 'boundary'}, None, 'v')
+                    except BaseException as error:
+                        errors.append(error)
+
+                dispatch_thread = threading.Thread(target=dispatch)
+                dispatch_thread.start()
+                lookup = adapter.role_lookup if kind == 'role' else adapter.dm_lookup
+                self.assertTrue(lookup.wait(3))
+
+                close_errors = []
+                close_done = threading.Event()
+
+                def close():
+                    try:
+                        router.close()
+                    except BaseException as error:
+                        close_errors.append(error)
+                    finally:
+                        close_done.set()
+
+                close_thread = threading.Thread(target=close)
+                close_thread.start()
+                try:
+                    self.assertTrue(close_done.wait(1))
+                    self.assertEqual(close_errors, [])
+                    self.assertEqual(adapter.closed, 0)
+                    self.assertTrue(router.cleanup_pending)
+                    self.assertFalse(router.closed)
+                finally:
+                    adapter.release_lookup.set()
+                    dispatch_thread.join(3)
+                    close_thread.join(3)
+
+                self.assertFalse(dispatch_thread.is_alive())
+                self.assertFalse(close_thread.is_alive())
+                self.assertEqual(errors, [])
+                self.assertEqual(len(adapter.calls), 1)
+                router.close()
+                self.assertEqual(adapter.closed, 1)
+                self.assertFalse(router.cleanup_pending)
+                self.assertTrue(router.closed)
+
     def test_direct_gateway_capture_after_close_fails_before_role_or_dm_dispatch(self):
         for kind in ('role', 'dm'):
             with self.subTest(kind=kind):
@@ -496,6 +646,143 @@ class ProviderRoutingTests(unittest.TestCase):
                 self.assertEqual(gateway.dm_calls, [])
                 self.assertEqual(gateway.closed, 1)
                 self.assertTrue(host._closed)
+
+    def test_direct_gateway_close_waits_for_role_or_dm_lookup_boundary(self):
+        for kind in ('role', 'dm'):
+            with self.subTest(kind=kind):
+                gateway = _BoundaryGateway()
+                host = _bare_close_host(gateway=gateway)
+                errors = []
+
+                def dispatch():
+                    try:
+                        if kind == 'role':
+                            host._request({'synthetic': 'boundary'})
+                        else:
+                            host._dispatch_real_gateway(
+                                gateway, 0, 'dm', {'synthetic': 'boundary'}, None, 'v')
+                    except BaseException as error:
+                        errors.append(error)
+
+                dispatch_thread = threading.Thread(target=dispatch)
+                dispatch_thread.start()
+                lookup = gateway.role_lookup if kind == 'role' else gateway.dm_lookup
+                self.assertTrue(lookup.wait(3))
+
+                close_errors = []
+                close_done = threading.Event()
+
+                def close():
+                    try:
+                        host.close()
+                    except BaseException as error:
+                        close_errors.append(error)
+                    finally:
+                        close_done.set()
+
+                close_thread = threading.Thread(target=close)
+                close_thread.start()
+                try:
+                    self.assertFalse(close_done.wait(.2))
+                    self.assertEqual(gateway.closed, 0)
+                finally:
+                    gateway.release_lookup.set()
+                    dispatch_thread.join(3)
+                    close_thread.join(3)
+
+                self.assertFalse(dispatch_thread.is_alive())
+                self.assertFalse(close_thread.is_alive())
+                self.assertEqual(errors, [])
+                self.assertEqual(close_errors, [])
+                self.assertEqual(gateway.closed, 1)
+                self.assertTrue(host._closed)
+                self.assertFalse(host.cleanup_pending)
+
+    def test_lifecycle_cancel_and_router_close_close_real_gateway_once(self):
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        host = _bare_close_host(router=router, gateway=gateway)
+        root = object()
+        host._lifecycle_active = (root, None, gateway)
+
+        host.close()
+
+        self.assertEqual(gateway.closed, 1)
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertTrue(router.closed)
+        host.close()
+        self.assertEqual(gateway.closed, 1)
+
+    def test_inflight_direct_dispatch_clears_successful_gateway_pending_cleanup(self):
+        gateway = _BlockingGateway()
+        host = _bare_close_host(gateway=gateway)
+        root = object()
+        host._lifecycle_active = (root, None, gateway)
+        errors = []
+
+        def dispatch():
+            try:
+                host._request({'synthetic': 'blocked'})
+            except BaseException as error:
+                errors.append(error)
+
+        dispatch_thread = threading.Thread(target=dispatch)
+        dispatch_thread.start()
+        self.assertTrue(gateway.entered.wait(3))
+
+        host.close()
+
+        self.assertEqual(gateway.closed, 1)
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+        self.assertEqual(host._provider_cleanup_pending, (None, gateway))
+
+        gateway.release.set()
+        dispatch_thread.join(3)
+        self.assertFalse(dispatch_thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        self.assertIsNone(host._provider_cleanup_pending)
+        host.close()
+        self.assertEqual(gateway.closed, 1)
+
+    def test_inflight_lifecycle_dispatch_with_router_still_closes_gateway_once(self):
+        gateway = _BlockingGateway()
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        host = _bare_close_host(router=router, gateway=gateway)
+        root = object()
+        host._lifecycle_active = (root, None, gateway)
+        errors = []
+
+        def dispatch():
+            try:
+                host._dispatch_real_gateway(
+                    gateway, 0, 'dm', {'synthetic': 'blocked'}, None, 'v')
+            except BaseException as error:
+                errors.append(error)
+
+        dispatch_thread = threading.Thread(target=dispatch)
+        dispatch_thread.start()
+        self.assertTrue(gateway.entered.wait(3))
+
+        host.close()
+
+        self.assertEqual(gateway.closed, 1)
+        self.assertFalse(host._closed)
+        self.assertTrue(host.cleanup_pending)
+
+        gateway.release.set()
+        dispatch_thread.join(3)
+        self.assertFalse(dispatch_thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
+        host.close()
+        self.assertEqual(gateway.closed, 1)
 
     def test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch(self):
         prepared = threading.Event()
