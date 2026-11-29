@@ -44,3 +44,12 @@ Scope and safety
 External delivery
 - Requested PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
 - Final source/receipt commit and exact remote head are recorded only after the authorized push/readback; no unverified SHA is written here.
+
+Recovery continuation: i2-fix-r2-recovery-20261129
+
+- Replacement Worker session: local-b25aa703a1e00579a02653168ccdd61a1ab40e64a6576becaf0294b3ba736292.
+- Preserved the already delivered I2/I3 source and the prior i2-fix-r2 relay file; no reset, clean, discard, stash, or history rewrite was used.
+- Independently revalidated the current candidate after delivery: `app.tests.test_i2_cold_import` 13/13, `app.tests.test_issue3_heartbeat_reopen` 4/4, `app.tests.test_scenario` 20/20, and `app.tests.test_world` 13/13 passed.
+- Revalidated py_compile for the changed source/tests and `git diff --check`; both exited 0.
+- Independent review remains not-started; no merge or self-review was performed.
+- Recovery delivery head and PR readback are written only after the recovery receipt commit is pushed and the remote is queried again.
