@@ -196,10 +196,7 @@ class ProductSession:
                 raise original from cleanup_failure
             raise
 
-    def step(self, timeout):
-        if not 0 < timeout <= 120:
-            raise ValueError('FINITE_STEP_TIMEOUT_REQUIRED')
-        self.coordinator.start(continuous=False)
+    def _await_worker(self, timeout):
         worker = self.coordinator.worker
         worker.join(timeout)
         if worker.is_alive():
@@ -216,6 +213,26 @@ class ProductSession:
                 pass  # Diagnostics must not replace the original fixed code.
             raise failure
         return self.world.snapshot()
+
+    def step(self, timeout):
+        if not 0 < timeout <= 120:
+            raise ValueError('FINITE_STEP_TIMEOUT_REQUIRED')
+        self.coordinator.start(continuous=False)
+        return self._await_worker(timeout)
+
+    def run(self, timeout=120):
+        """Run continuously on the original world and captured owner."""
+        if not 0 < timeout <= 120:
+            raise ValueError('FINITE_RUN_TIMEOUT_REQUIRED')
+        self.coordinator.run()
+        return self._await_worker(timeout)
+
+    def resume(self, timeout=120):
+        """Cold/warm resume without replacing the world or actor store."""
+        if not 0 < timeout <= 120:
+            raise ValueError('FINITE_RESUME_TIMEOUT_REQUIRED')
+        self.coordinator.resume()
+        return self._await_worker(timeout)
 
     def ledger(self):
         # Component oracle: finite public tables, ordinary RO connection.
@@ -264,6 +281,12 @@ def main(argv=None):
     step = sub.add_parser('step')
     step.add_argument('--provider', required=True, choices=PROVIDERS)
     step.add_argument('--timeout', type=float, default=60)
+    run = sub.add_parser('run')
+    run.add_argument('--provider', required=True, choices=PROVIDERS)
+    run.add_argument('--timeout', type=float, default=120)
+    resume = sub.add_parser('resume')
+    resume.add_argument('--provider', required=True, choices=PROVIDERS)
+    resume.add_argument('--timeout', type=float, default=120)
     serve = sub.add_parser('serve')
     serve.add_argument('--provider', required=True, choices=('scripted-pi','real'))
     serve.add_argument('--port', type=int, default=17431)
@@ -275,13 +298,17 @@ def main(argv=None):
             parser.error('seq must be positive')
         result = read_owned(args.data_dir, args.seq)
     else:
-        if args.command == 'step' and not 0 < args.timeout <= 120:
+        if args.command in ('step', 'run', 'resume') and not 0 < args.timeout <= 120:
             parser.error('timeout must be in (0, 120]')
         if args.command == 'serve' and not 0 <= args.port <= 65535:
             parser.error('port must be in [0, 65535]')
         with open_session(args.data_dir, args.provider) as session:
             if args.command == 'step':
                 result = session.step(args.timeout)
+            elif args.command == 'run':
+                result = session.run(args.timeout)
+            elif args.command == 'resume':
+                result = session.resume(args.timeout)
             else:
                 from .server import make_server
                 server = make_server(session.world, session.host, args.port,
