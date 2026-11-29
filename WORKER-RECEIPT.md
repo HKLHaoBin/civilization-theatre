@@ -68,5 +68,9 @@ Not staged by design
 
 External delivery
 - Initial implementation commit and PR #15 remain the parent delivery recorded above.
-- R1 fix delivery is pending the intended commit, push, exact remote-head readback, and PR update.
+- R1 fix commit: 2590f39c1d2522e5972bea01710972ddf042ff89.
+- `git ls-remote origin refs/heads/issue/i6` read back the exact remote head as 2590f39c1d2522e5972bea01710972ddf042ff89.
+- PR URL read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
+- PR delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7260238079.
+- No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
