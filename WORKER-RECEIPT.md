@@ -1,11 +1,12 @@
 Issue #6 crisis response, death, and succession — contributor implementation receipt
 
 Stage
-- Relay stage: i6-fix-r2-20261129
-- Child session: local-56cc97b4dcbff6eaea919678a4c756bfe011a600de8158f0275f275ea7928062
+- Relay stage: i6-fix-r3-20261129
+- Child session: local-59e3def409cc25be7a88605c05fd52fa2b411a6f074fbba62abf2a35310cf3d0
 - Worktree: D:/Dev/src/civilization-theatre-workers/i6
 - Branch: issue/i6
-- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / a1993e8251829ff30c5449890a7403ea335a0e0d
+- Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65
+- Relay prompt candidate head: a1993e8251829ff30c5449890a7403ea335a0e0d; the preserved checkout already contained the verified R2 commits through f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65.
 - PR base/head read back before delivery: d982ac578113fc9bb74dbdd6422db5831068d5a2 / a1993e8251829ff30c5449890a7403ea335a0e0d
 - Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
 
@@ -36,10 +37,19 @@ R2 fixes
 - Provider/custom failure codes are collapsed to the bounded public category PROVIDER_FAILURE before recording; raw provider tokens, prompts, exception details, and arbitrary provider codes do not enter public crisis state.
 - Added focused redacted regressions for empty successor private maps/public inheritance, terminal crisis-message deliverability, fallback suppression, and provider-failure redaction.
 
+R3 fixes
+- Restored the I3 heartbeat-only storage-backoff stop sentinel and post-backoff check in actor execution; finish/cancel during EXECUTION_STORAGE_BUSY backoff now exits cleanly without recording a false failure.
+- Restored equivalent CoordinatorAttempt heartbeat stop handling, including idempotent start/lifecycle locking, so coordinator finish during storage backoff does not invoke failure/cancel children.
+- Restored the d982 p04/v1 ProductSession.run()/resume() worker-wait contract, product CLI run/resume commands, and Coordinator/API run/resume delegation.
+- Added focused fake/redacted R3 regressions covering succession public-artifact inheritance with an empty successor map, king/finance/marshal fallback suppression, bounded provider failure projection, actor/coordinator stop sentinels, and ProductSession/CLI run/resume compatibility.
+
 Exact validation commands and exits
 - python3 -m unittest app.tests.test_crisis -q — exit 0; 12 tests passed.
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 -q — exit 0; 19 tests passed.
 - python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py — exit 0.
+- python3 -m py_compile app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_i6_fix_r3.py — exit 0.
 - ruff check app/tests/test_crisis.py — exit 0.
+- ruff check app/tests/test_i6_fix_r3.py — exit 0.
 - git diff --check — exit 0.
 - python3 -m compileall -q app — timed out at 300 seconds; exit 124. This was not used as a focused acceptance result; modified modules passed py_compile.
 
@@ -63,7 +73,12 @@ Intended files
 - app/world.py
 - app/actors.py
 - app/adjudication.py
+- app/actor_execution.py
+- app/coordinator_execution.py
+- app/product_cli.py
+- app/server.py
 - app/tests/test_crisis.py
+- app/tests/test_i6_fix_r3.py
 - WORKER-RECEIPT.md
 
 Not staged by design
@@ -73,6 +88,8 @@ Not staged by design
 - WORKER-STAGE-i6-r1.log
 - WORKER-STAGE-i6-fix-r1.log
 - WORKER-STAGE-i6-fix-r2.log
+- WORKER-STAGE-i6-fix-r3.log
+- .worker-stage-i6-fix-r3.json
 - .worker-stage-i6-r1.json
 - .worker-stage-i6-fix-r2.json
 - Any cache, scratch, credential, environment, database, or build output.
@@ -84,5 +101,7 @@ External delivery
 - `git ls-remote origin refs/heads/issue/i6` read back the exact R2 source/test head as 78905e4cdd0874a0bd731576ce5349db2eaf248f.
 - PR URL read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
 - PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
+- R3 source/test commit: be9360fa773b5db151c5926b9b6e5d03ef48759b.
+- R3 remote push and PR readback are pending the final delivery step below; no value is asserted before readback.
 - No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
