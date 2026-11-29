@@ -54,11 +54,14 @@ class ActorHost:
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._worker_lock = threading.RLock()
+        self._stop_lock = threading.RLock()
         self._local = threading.local()
         self._pending_threads = []
         self._process = None
         self._closed = False
         self._provider_cleanup_pending = None
+        self._provider_generation = 0
+        self._provider_dispatches = 0
         self._providers_retired = False
         self._worker_cleanup_pending = False
         self._closing = threading.Event()
@@ -386,16 +389,62 @@ class ActorHost:
                 or getattr(self, '_providers_retired', False)):
             raise ActorRunError('ACTOR_EXECUTION_CANCELLED')
 
-    def _request(self, payload):
-        self._check_request_open()
-        with self._worker_lock:
+    def _provider_binding_snapshot(self):
+        lock = getattr(self, '_worker_lock', None)
+        if lock is None:
             self._check_request_open()
-            router = getattr(self, 'provider_router', None)
-            gateway = getattr(self, 'real_gateway', None)
+            return (getattr(self, 'provider_router', None),
+                    getattr(self, 'real_gateway', None),
+                    getattr(self, '_provider_generation', 0))
+        with lock:
+            self._check_request_open()
+            return (getattr(self, 'provider_router', None),
+                    getattr(self, 'real_gateway', None),
+                    getattr(self, '_provider_generation', 0))
+
+    def _dispatch_real_gateway(self, gateway, generation, kind, *args):
+        """Invoke a captured direct gateway only while its ownership is live."""
+        lock = getattr(self, '_worker_lock', None)
+        started = False
+
+        def begin():
+            nonlocal started
+            if (gateway is not getattr(self, 'real_gateway', None)
+                    or generation != getattr(self, '_provider_generation', 0)):
+                raise ActorRunError('ACTOR_EXECUTION_CANCELLED')
+            self._check_request_open()
+            self._provider_dispatches = getattr(self, '_provider_dispatches', 0) + 1
+            started = True
+
+        if lock is None:
+            begin()
+        else:
+            with lock:
+                begin()
+        try:
+            if kind == 'role':
+                return gateway.role(*args)
+            if kind == 'dm':
+                return gateway.dm(*args)
+            raise ValueError('INVALID_REAL_GATEWAY_ROUTE')
+        finally:
+            if started:
+                if lock is None:
+                    self._provider_dispatches -= 1
+                    self._refresh_cleanup_pending()
+                else:
+                    with lock:
+                        self._provider_dispatches -= 1
+                        self._refresh_cleanup_pending()
+
+    def _request(self, payload):
+        router, gateway, generation = self._provider_binding_snapshot()
         if router is not None:
             return router.role(payload, getattr(self._local, 'attempt', None))
         if gateway is not None:
-            return gateway.role(payload, getattr(self._local, 'attempt', None))
+            return self._dispatch_real_gateway(
+                gateway, generation, 'role', payload,
+                getattr(self._local, 'attempt', None))
         with self._worker_lock:
             # Recheck after route selection, under the same lock used to retire
             # owners. Never interpret transferred real bindings as scripted mode.
@@ -443,6 +492,8 @@ class ActorHost:
             else:
                 owners = pending
             router = owners[0]
+            if any(owner is not None for owner in owners):
+                self._provider_generation = getattr(self, '_provider_generation', 0) + 1
             if router is not None:
                 retire = getattr(router, 'retire', None)
                 if callable(retire):
@@ -465,18 +516,24 @@ class ActorHost:
         self.cleanup_pending = bool(getattr(self, '_provider_cleanup_pending', None)
                                     or getattr(self, '_worker_cleanup_pending', False)
                                     or getattr(self, '_lease_cleanup_pending', False)
-                                    or getattr(self, '_pending_threads', ()))
+                                    or getattr(self, '_pending_threads', ())
+                                    or getattr(self, '_provider_dispatches', 0))
 
     def _stop(self):
         original_error = sys.exc_info()[1]
         cleanup_failures = []
-        with self._worker_lock:
-            router, gateway = self._take_provider_ownership()
-            router_closes_gateway = router is not None and gateway is not None and any(
-                getattr(adapter, 'gateway', None) is gateway
-                for adapter in (getattr(router, 'roles', None),
-                                getattr(router, 'dm_adapter', None),
-                                getattr(router, 'pi', None)))
+        stop_lock = getattr(self, '_stop_lock', None)
+        if stop_lock is None:
+            stop_lock = threading.RLock()
+            self._stop_lock = stop_lock
+        with stop_lock:
+            with self._worker_lock:
+                router, gateway = self._take_provider_ownership()
+                router_closes_gateway = router is not None and gateway is not None and any(
+                    getattr(adapter, 'gateway', None) is gateway
+                    for adapter in (getattr(router, 'roles', None),
+                                    getattr(router, 'dm_adapter', None),
+                                    getattr(router, 'pi', None)))
             pending_router = None
             pending_gateway = None
             if router is not None:
@@ -485,6 +542,9 @@ class ActorHost:
                 except BaseException as error:
                     pending_router = router
                     cleanup_failures.append(error)
+                else:
+                    if not getattr(router, 'closed', True):
+                        pending_router = router
             # A delegated gateway is retried only through its pending adapter.
             if gateway is not None and not router_closes_gateway:
                 try:
@@ -492,14 +552,20 @@ class ActorHost:
                 except BaseException as error:
                     pending_gateway = gateway
                     cleanup_failures.append(error)
-            self._worker_cleanup_pending = True
+                else:
+                    if getattr(self, '_provider_dispatches', 0):
+                        pending_gateway = gateway
+            with self._worker_lock:
+                self._worker_cleanup_pending = True
             try:
                 self._stop_worker()
             except BaseException as error:
                 cleanup_failures.append(error)
             else:
-                self._worker_cleanup_pending = False
-            self._set_provider_cleanup_pending((pending_router, pending_gateway))
+                with self._worker_lock:
+                    self._worker_cleanup_pending = False
+            with self._worker_lock:
+                self._set_provider_cleanup_pending((pending_router, pending_gateway))
 
         if not cleanup_failures:
             return None
@@ -910,8 +976,7 @@ class ActorHost:
         if body.get('action') == 'propose' and self.adjudicator is not None:
             attempt = self._attempt
             provider_target = getattr(self, 'dm_provider', None)
-            router = getattr(self, 'provider_router', None)
-            gateway = getattr(self, 'real_gateway', None)
+            router, gateway, gateway_generation = self._provider_binding_snapshot()
             if router is not None:
                 if router.real != (gateway is not None):
                     raise ActorRunError('ACTOR_PROVIDER_MODE_MISMATCH')
@@ -945,7 +1010,9 @@ class ActorHost:
                         raise ActorRunError('ACTOR_PROVIDER_MODE_MISMATCH')
                     version = original_request['service_version']
                 def gateway_target(payload):
-                    return gateway.dm(payload, getattr(self._local, 'attempt', None), version)
+                    return self._dispatch_real_gateway(
+                        gateway, gateway_generation, 'dm', payload,
+                        getattr(self._local, 'attempt', None), version)
                 provider_target = gateway_target
             elif not callable(provider_target):
                 raise ActorRunError('DM_PROVIDER_UNAVAILABLE')

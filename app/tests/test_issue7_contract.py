@@ -102,6 +102,25 @@ class _RecordingAdapter:
             raise self.close_error
 
 
+class _BlockingAdapter:
+    name = 'synthetic-blocking-adapter'
+
+    def __init__(self):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.close_seen = threading.Event()
+        self.calls = 0
+
+    def role(self, request, attempt):
+        self.calls += 1
+        self.entered.set()
+        self.release.wait(3)
+        return {'route': 'blocked'}
+
+    def close(self):
+        self.close_seen.set()
+
+
 class _AttemptProbe:
     def __init__(self):
         self.cancelled = []
@@ -115,6 +134,7 @@ def _bare_close_host(*, router=None, gateway=None, attempt=None):
     host.provider_router = router
     host.real_gateway = gateway
     host._worker_lock = threading.RLock()
+    host._stop_lock = threading.RLock()
     host._lock = threading.RLock()
     host._process = None
     host._responses = queue.Queue()
@@ -123,6 +143,8 @@ def _bare_close_host(*, router=None, gateway=None, attempt=None):
     host._closing = threading.Event()
     host._closed = False
     host._provider_cleanup_pending = None
+    host._provider_generation = 0
+    host._provider_dispatches = 0
     host._providers_retired = False
     host._worker_cleanup_pending = False
     host.cleanup_pending = False
@@ -347,6 +369,100 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(request_errors[0].code, 'PROVIDER_ROUTER_CLOSED')
         self.assertEqual(gateway.role_calls, [])
         self.assertTrue(host._closed)
+
+    def test_direct_gateway_capture_after_close_fails_before_role_or_dm_dispatch(self):
+        for kind in ('role', 'dm'):
+            with self.subTest(kind=kind):
+                entered = threading.Event()
+                release = threading.Event()
+                request_errors = []
+                gateway = _Gateway()
+                host = _bare_close_host(gateway=gateway)
+                original_dispatch = host._dispatch_real_gateway
+
+                def delayed_dispatch(captured, generation, route, *args):
+                    entered.set()
+                    if not release.wait(3):
+                        raise AssertionError('synthetic dispatch gate timed out')
+                    return original_dispatch(captured, generation, route, *args)
+
+                host._dispatch_real_gateway = delayed_dispatch
+
+                def request():
+                    try:
+                        if kind == 'role':
+                            host._request({'synthetic': 'late'})
+                        else:
+                            host._dispatch_real_gateway(
+                                gateway, 0, 'dm', {'synthetic': 'late'}, None, 'v')
+                    except BaseException as error:
+                        request_errors.append(error)
+
+                request_thread = threading.Thread(target=request)
+                request_thread.start()
+                try:
+                    self.assertTrue(entered.wait(3))
+                    host.close()
+                finally:
+                    release.set()
+                    request_thread.join(3)
+
+                self.assertFalse(request_thread.is_alive())
+                self.assertEqual(len(request_errors), 1)
+                self.assertIsInstance(request_errors[0], ActorRunError)
+                self.assertEqual(request_errors[0].code, 'ACTOR_EXECUTION_CANCELLED')
+                self.assertEqual(gateway.role_calls, [])
+                self.assertEqual(gateway.dm_calls, [])
+                self.assertEqual(gateway.closed, 1)
+                self.assertTrue(host._closed)
+
+    def test_blocked_provider_call_does_not_hold_router_retirement_or_shutdown(self):
+        adapter = _BlockingAdapter()
+        router = ProviderRouter('real', roles=adapter)
+        host = _bare_close_host(router=router)
+        request_errors = []
+
+        def request():
+            try:
+                host._request({'synthetic': 'blocked'})
+            except BaseException as error:
+                request_errors.append(error)
+
+        request_thread = threading.Thread(target=request)
+        request_thread.start()
+        self.assertTrue(adapter.entered.wait(3))
+        close_done = threading.Event()
+        close_errors = []
+
+        def closer():
+            try:
+                host.close()
+            except BaseException as error:
+                close_errors.append(error)
+            finally:
+                close_done.set()
+
+        close_thread = threading.Thread(target=closer)
+        close_thread.start()
+        try:
+            self.assertTrue(close_done.wait(1),
+                            'shutdown must not wait for the provider call')
+            self.assertTrue(adapter.close_seen.is_set())
+            self.assertEqual(close_errors, [])
+            self.assertFalse(host._closed)
+            self.assertTrue(host.cleanup_pending)
+            self.assertEqual(adapter.calls, 1)
+        finally:
+            adapter.release.set()
+            request_thread.join(3)
+            close_thread.join(3)
+
+        self.assertFalse(request_thread.is_alive())
+        self.assertFalse(close_thread.is_alive())
+        self.assertEqual(request_errors, [])
+        host.close()
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
 
     def test_bound_scripted_router_handles_dm_without_legacy_provider(self):
         calls = []

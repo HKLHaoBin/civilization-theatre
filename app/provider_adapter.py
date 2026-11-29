@@ -93,7 +93,10 @@ class ProviderRouter:
                 seen.add(id(adapter))
                 pending.append(adapter)
         self._close_lock = RLock()
+        self._cleanup_lock = RLock()
         self._close_pending = tuple(pending)
+        self._generation = 0
+        self._dispatches = 0
         self._retired = False
         self._closed = False
 
@@ -118,18 +121,63 @@ class ProviderRouter:
             self._missing(kind)
         return adapter
 
-    def role(self, request, attempt=None):
+    def _capture(self, kind):
         with self._close_lock:
-            return self._route(ROLE_ROUTE).role(request, attempt)
+            return self._route(kind), self._generation
+
+    def _begin_dispatch(self, adapter, generation):
+        """Fence a captured route immediately before the adapter call.
+
+        The close lock protects only the route state and this short ownership
+        transition. It is deliberately not held while the provider performs
+        synchronous or cancellation-sensitive I/O.
+        """
+        with self._close_lock:
+            if (self._retired or self._closed
+                    or generation != self._generation):
+                raise ProviderFault('PROVIDER_ROUTER_CLOSED')
+            self._dispatches += 1
+
+    def _end_dispatch(self):
+        with self._close_lock:
+            self._dispatches -= 1
+            if (self._retired and not self._close_pending
+                    and self._dispatches == 0):
+                self._closed = True
+
+    def _dispatch(self, kind, call):
+        adapter, generation = self._capture(kind)
+        self._begin_dispatch(adapter, generation)
+        try:
+            return call(adapter)
+        finally:
+            self._end_dispatch()
+
+    def role(self, request, attempt=None):
+        return self._dispatch(
+            ROLE_ROUTE, lambda adapter: adapter.role(request, attempt))
 
     def dm(self, payload, attempt=None, expected_version=None):
-        with self._close_lock:
-            return self._route(DM_ROUTE).dm(payload, attempt, expected_version)
+        return self._dispatch(
+            DM_ROUTE,
+            lambda adapter: adapter.dm(payload, attempt, expected_version))
 
     def retire(self):
         """Reject new dispatches before teardown closes owned adapters."""
         with self._close_lock:
-            self._retired = True
+            if not self._retired:
+                self._retired = True
+                self._generation += 1
+
+    @property
+    def closed(self):
+        with self._close_lock:
+            return self._closed
+
+    @property
+    def cleanup_pending(self):
+        with self._close_lock:
+            return bool(self._close_pending or self._dispatches)
 
     def snapshot(self):
         def name(adapter):
@@ -142,13 +190,20 @@ class ProviderRouter:
         return {'mode': SCRIPTED_PI_MODE, ROLE_ROUTE: name(self.pi), DM_ROUTE: name(self.pi)}
 
     def close(self):
-        with self._close_lock:
-            self._retired = True
-            if self._closed:
-                return None
+        # Serialize cleanup attempts without making retirement wait for a
+        # provider call. Provider close hooks run outside _close_lock as well;
+        # real transports use them to cancel the active operation.
+        with self._cleanup_lock:
+            with self._close_lock:
+                if not self._retired:
+                    self._retired = True
+                    self._generation += 1
+                if self._closed:
+                    return None
+                adapters = self._close_pending
             pending = []
             cleanup_failures = []
-            for adapter in self._close_pending:
+            for adapter in adapters:
                 closer = getattr(adapter, 'close', None)
                 if closer is None:
                     continue
@@ -160,9 +215,10 @@ class ProviderRouter:
                     # only pending owner for the next close attempt.
                     pending.append(adapter)
                     cleanup_failures.append(error)
-            self._close_pending = tuple(pending)
-            if not pending:
-                self._closed = True
+            with self._close_lock:
+                self._close_pending = tuple(pending)
+                if not pending and self._dispatches == 0:
+                    self._closed = True
             if not cleanup_failures:
                 return None
             primary = cleanup_failures[0]

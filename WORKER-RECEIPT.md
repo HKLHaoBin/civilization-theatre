@@ -11,7 +11,27 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r7-20261129`; implements only the two supplied R7 integration findings; independent review remains not started
+- Current replacement fix stage: `i7-fix-r8-20261129`; implements only the two supplied provider-shutdown races; independent review remains not started
+
+R8 replacement scope and implementation
+- Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local and remote `0f9e9d43583a6ac84911ef471c7cdc708b1b2ef2`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No main merge/rebase or other worktree change was performed.
+- Finding 1: direct real-gateway role/DM dispatch captures a provider generation and registers a short ownership transition under `_worker_lock`; close/retirement increments the generation before clearing the owner, so a captured late role/DM request fails closed before `RealGateway.role()`/`dm()`.
+- Finding 2: ProviderRouter now fences route generations and tracks in-flight dispatches without holding `_close_lock` across adapter role/DM calls. Retirement can proceed while an adapter is blocked; cleanup retains an explicitly pending router until the blocked dispatch exits, then a later close retry completes it.
+- Provider shutdown cleanup no longer holds the host worker lock across provider close hooks; the existing original-error, failed-owner retry, no-double-close, and cleanup-pending semantics remain intact.
+- Focused fake/redacted regressions cover direct gateway late role/DM dispatch and blocked provider cancellation/retirement.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R8 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests` — exit 0; 28 focused provider-routing tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 35 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 18 synthetic real-provider/lifecycle tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
 
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
