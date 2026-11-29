@@ -112,6 +112,14 @@ R5 fix/re-review checks
 - `git diff --check` — exit 0.
 - This stage made no credential, paid, live-service, network, model, browser, device, or database calls.
 
+R5 fix/re-review delivery readback
+- Source/tests/receipt commit: `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- `git push -u origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact remote head `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R5 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7256517639`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/11/comments` — exit 0; the exact R5 comment body and URL were read back.
+- `gh api repos/HKLHaoBin/civilization-theatre/pulls/11` and `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, remote head `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, billing, or database acceptance was run or claimed.
+
 Prior completion relay blocker (r1)
 - `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.
 - The required fallback path `D:/Dev/src/civilization-theatre-workers/i7/.worker-stage-i7.json` remains absent.
