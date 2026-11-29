@@ -101,7 +101,9 @@ R4 fix/re-review source delivery readback
 - The final receipt update remains documentation-only; existing untracked worker-stage files remain uncommitted.
 - `git push -u origin issue/i7` — exit 0; source/tests commit `8d9a3c4fe677979596da9313b6604f372fbcedb4` was delivered.
 - `git ls-remote origin refs/heads/issue/i7` — exact remote head read back as `8d9a3c4fe677979596da9313b6604f372fbcedb4`.
-- PR #11 update/readback and the documentation-only receipt delivery remain before the required r4 completion relay is written.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R4 delivery comment URL read back as `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7256021516`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7256021516` — exit 0; exact comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, and remote head `cddd658d2accb2f222b090a17e8c6081e3e88d0b` were read back. A final documentation-only receipt commit follows this readback.
 - No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
 
 Prior completion relay blocker (r1)
@@ -119,6 +121,11 @@ Completion relay stage (r3)
 - Stage: `i7-fix-r3-20261129`.
 - Child session: `local-784c68ba065b228a1e11c19b21a39d722277a9c78a10764ad5817b46ece5f020`.
 - The r3 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
+
+Completion relay stage (r4)
+- Stage: `i7-fix-r4-20261129`.
+- Child session: `local-5de7cf4b4744b9fa2c41c7ac3ca3c4737b4daf0758f6571eaf34280207792043`.
+- The r4 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
 
 Blockers and unverified layers
 - Real Credential Manager behavior and authorized credential access remain unverified.
