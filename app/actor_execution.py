@@ -145,7 +145,12 @@ import time
 import uuid
 
 
-def storage_retry(function, policy, *, deadline=None, stop=None, budget=None, _heartbeat_deadline=False):
+class _StorageRetryStopped(Exception):
+    """A maintenance loop stopped without changing the original outcome."""
+
+
+def storage_retry(function, policy, *, deadline=None, stop=None, budget=None,
+                  _heartbeat_deadline=False, _heartbeat_check=None):
     if type(budget) is PreparationBudget:
         return _preparation_storage_retry(function, budget, deadline=deadline, stop=stop)
     end = time.monotonic() + policy.busy_budget_seconds
@@ -159,13 +164,24 @@ def storage_retry(function, policy, *, deadline=None, stop=None, budget=None, _h
                 raise
             delay = (.05, .10, 0)[index]
             if index == 2 or time.monotonic()+delay >= end:
+                if _heartbeat_deadline and _heartbeat_check is not None:
+                    _heartbeat_check()
                 raise
             if stop is None:
                 threading.Event().wait(delay)
             elif stop.wait(delay):
+                if _heartbeat_deadline and _heartbeat_check is not None:
+                    _heartbeat_check()
+                if _heartbeat_deadline:
+                    raise _StorageRetryStopped()
                 raise
-            if _heartbeat_deadline and time.monotonic() >= end:
-                raise
+            if _heartbeat_deadline:
+                if _heartbeat_check is not None:
+                    _heartbeat_check()
+                if stop is not None and stop.is_set():
+                    raise _StorageRetryStopped()
+                if time.monotonic() >= end:
+                    raise
     raise ActorRunError('EXECUTION_STORAGE_BUSY')
 
 
@@ -386,7 +402,10 @@ class Attempt:
                     self.check()
                     with world._actor_attempt(self):
                         storage_retry(lambda: world.renew_actor_execution(self.permit, ttl_seconds=self.policy.ttl_seconds, coordinator=self.coordinator),
-                                      self.policy, deadline=self.deadline, stop=self.stop)
+                                      self.policy, deadline=self.deadline, stop=self.stop,
+                                      _heartbeat_deadline=True, _heartbeat_check=self.check)
+                except _StorageRetryStopped:
+                    return
                 except Exception as error:
                     self.cancel(error)
         self.thread = threading.Thread(target=maintain, name='actor-heartbeat-'+self.id, daemon=True)
