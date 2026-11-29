@@ -519,6 +519,56 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(world.db_path.read_bytes(), before)
         self.assertEqual(world.snapshot(1), initial)
 
+    def test_frozen_p071_database_is_not_migrated_or_given_scenario_identity(self):
+        legacy_path = ROOT / 'data/scenario.json'
+        path = self.base / 'frozen-legacy.sqlite'
+        old = WorldStore(path, legacy_path)
+        initial = old.initialize()
+        old.control('resume')
+        old.advance(90000)
+        current = old.snapshot()
+
+        # The historical v1 writer is no longer in the tree. Build the same
+        # compatibility shape from the validated legacy pack: embedded
+        # geography and no v2 scenario identity. This fixture is intentionally
+        # small so the regression tests the compatibility gate, not the
+        # separate near-cap material refusal.
+        with closing(sqlite3.connect(path)) as db:
+            db.execute('DROP TRIGGER snapshots_no_update')
+            rows = db.execute('SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
+            for seq, raw in rows:
+                state = json.loads(raw)
+                state['_geography'] = {}
+                for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
+                    state.pop(key, None)
+                encoded = canonical(state)
+                db.execute('UPDATE snapshots SET state=? WHERE seq=?', (encoded, seq))
+            db.execute("CREATE TRIGGER snapshots_no_update BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT, 'immutable snapshots'); END")
+            db.commit()
+
+        def v1_view(snapshot):
+            result = copy.deepcopy(snapshot)
+            for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
+                result.pop(key, None)
+            return result
+
+        expected_initial = v1_view(initial)
+        expected_current = v1_view(current)
+        before = path.read_bytes()
+        restored_world = WorldStore(path)
+        restored = restored_world.initialize()
+        assert restored is not None
+        self.assertEqual(restored, expected_current)
+        for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
+            self.assertNotIn(key, restored)
+        self.assertEqual(restored_world.snapshot(1), expected_initial)
+        self.assertEqual(WorldStore(path, legacy_path).initialize(), expected_current)
+        self.assertEqual(path.read_bytes(), before)
+        with self.assertRaises(WorldError) as error:
+            WorldStore(path, ROOT / 'data/scenarios/iron-4.json').initialize()
+        self.assertEqual(error.exception.code, 'SCENARIO_MISMATCH')
+        self.assertEqual(path.read_bytes(), before)
+
 
     def test_rejects_malformed_or_nonfinite_source_records_with_stable_error(self):
         from app.scenario import validate_scenario, ScenarioError

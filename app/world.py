@@ -999,7 +999,8 @@ def _lc_root_row(db, sql, params=(), *, columns):
 
 def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True):
     from .coordinator_scheduler import _lifecycle_value_context
-    if _lifecycle_value_context.get() is None:
+    owner = _lifecycle_value_context.get()
+    if owner is None:
         row = db.execute(sql, params).fetchone()
         if row is None:
             raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
@@ -1008,12 +1009,28 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
         except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
             raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
     row = _lc_root_row(db, sql, params, columns=(column,))
-    split = _lc_split_top_field(row[0], '_geography') if column == 'state' else None
+    split_leases = []
+    split = (_lc_split_top_field(row[0], '_geography', _retained_leases=split_leases)
+             if column == 'state' else None)
     if split is not None:
-        state = _lc_json(split[0], _graph_prepaid=True)
-        if _include_geography:
-            state['_geography'] = _lc_json(split[1], _graph_prepaid=True)
-        return state
+        projected, extracted = split
+        split = None
+        _lc_release_top_field_leases(owner, split_leases,
+            ('cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
+        try:
+            state = _lc_json(projected, _graph_prepaid=True)
+            projected = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-projection',))
+            if _include_geography:
+                state['_geography'] = _lc_json(extracted, _graph_prepaid=True)
+            extracted = None
+            return state
+        finally:
+            projected = extracted = split = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-projection', 'cold1146-top-field-value',
+                 'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
     return _lc_json(row[0])
 
 
@@ -5688,7 +5705,21 @@ def _lc_json_value_end(raw, pos, owner=None):
     return None
 
 
-def _lc_split_top_field(raw, wanted):
+def _lc_release_top_field_leases(owner, leases, roles):
+    if (owner is None or not leases or owner.failed or owner.memory.failed):
+        return
+    roles = set(roles)
+    remaining = []
+    for lease in leases:
+        if lease.role in roles:
+            lease.release()
+            owner.leases.remove(lease)
+        else:
+            remaining.append(lease)
+    leases[:] = remaining
+
+
+def _lc_split_top_field(raw, wanted, *, _retained_leases=None):
     """Return a valid top-level JSON projection and one extracted field."""
     if type(raw) is not str or type(wanted) is not str:
         return None
@@ -5755,6 +5786,7 @@ def _lc_split_top_field(raw, wanted):
         return None
 
     leases = []
+    retained = False
 
     def charge(amount, role):
         if owner is None:
@@ -5843,8 +5875,8 @@ def _lc_split_top_field(raw, wanted):
             projected_size = entries[index - 1][3] + 1 + (length - entries[index + 1][1])
         # The projected object and extracted value are both materialized by
         # slicing/concatenation. Charge them before the first slice.
-        charge(8192 + 4 * (projected_size + value_end - value_start),
-               'cold1146-top-field-projection')
+        charge(4096 + 4 * projected_size, 'cold1146-top-field-projection')
+        charge(4096 + 4 * (value_end - value_start), 'cold1146-top-field-value')
         if len(entries) == 1:
             projected = raw[:entry_start] + raw[close:]
         elif index == 0:
@@ -5855,9 +5887,20 @@ def _lc_split_top_field(raw, wanted):
             projected = (raw[:entries[index - 1][3]] + ','
                          + raw[entries[index + 1][1]:])
         charge(256, 'cold1146-top-field-result-tuple')
-        return projected, raw[value_start:value_end]
+        result = projected, raw[value_start:value_end]
+        if owner is not None:
+            # The returned slices, extracted string, decoded keys, entry
+            # tuples, and their carrier remain live beyond this frame. Move
+            # every prepayment into the owning region before returning; a
+            # finally block must never refund an escaping builtin result.
+            owner.leases.extend(leases)
+            if _retained_leases is not None:
+                _retained_leases.extend(leases)
+            leases.clear()
+            retained = True
+        return result
     finally:
-        if owner is not None and not owner.memory.failed:
+        if owner is not None and not retained and not owner.memory.failed:
             for lease in reversed(leases):
                 lease.release()
 
@@ -6033,12 +6076,28 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
         def decode(raw):
             return _lc_cold1136_json(raw, owner, entry)
         def decode_saved(raw):
-            split = _lc_split_top_field(raw, '_geography')
+            split_leases = []
+            split = _lc_split_top_field(raw, '_geography',
+                                        _retained_leases=split_leases)
             if split is None:
                 return decode(raw)
-            state = decode(split[0])
-            state['_geography'] = decode(split[1])
-            return state
+            projected, extracted = split
+            split = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
+            try:
+                state = decode(projected)
+                projected = None
+                _lc_release_top_field_leases(owner, split_leases,
+                    ('cold1146-top-field-projection',))
+                state['_geography'] = decode(extracted)
+                extracted = None
+                return state
+            finally:
+                projected = extracted = split = None
+                _lc_release_top_field_leases(owner, split_leases,
+                    ('cold1146-top-field-projection', 'cold1146-top-field-value',
+                     'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
         try:
             baseline_state = decode_saved(baseline[0])
             if world._explicit_scenario:

@@ -173,6 +173,38 @@ class I2ColdImportTests(unittest.TestCase):
             owner.memory.hold(1, 'i2-split-after-poison')
         self.assertEqual(owner.memory.live, debt)
 
+    def test_split_top_field_near_cap_retains_returned_material_until_poison(self):
+        from app import coordinator_scheduler as scheduler
+        from app import world as world_module
+
+        class Entry:
+            def check(self):
+                return None
+
+        raw = json.dumps(
+            {'_geography': {'payload': 'x' * 980000}, 'revision': 1},
+            separators=(',', ':'))
+        encoded_size = len(raw.encode('utf-8'))
+        self.assertGreater(encoded_size, 900 * 1024)
+        self.assertLess(encoded_size, 1024 * 1024)
+        owner = None
+        with self.assertRaises(_LifecycleLiveLimit):
+            with scheduler._lifecycle_operation_scope() as owner:
+                split = world_module._lc_split_top_field(raw, '_geography')
+                self.assertIsNotNone(split)
+                # The projection, field string, parsed keys/tuples and their
+                # carrier must still occupy the live ledger before decoding.
+                self.assertGreater(owner.memory.live, encoded_size)
+                world_module._lc_cold1136_json(split[0], owner, Entry())
+                world_module._lc_cold1136_json(split[1], owner, Entry())
+        assert owner is not None
+        self.assertTrue(owner.failed)
+        self.assertTrue(owner.memory.failed)
+        debt = owner.memory.live
+        with self.assertRaises(_LifecycleLiveLimit):
+            owner.memory.hold(1, 'i2-near-cap-after-poison')
+        self.assertEqual(owner.memory.live, debt)
+
     def test_source_validation_is_strict_before_digest_and_lone_cr_is_source_drift(self):
         duplicate = '{"regions":' + json.dumps(self.geo['regions'], ensure_ascii=False,
                                                   separators=(',', ':')) + ',' + json.dumps(
