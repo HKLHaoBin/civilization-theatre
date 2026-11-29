@@ -34,7 +34,17 @@ R11 permitted checks and exits
 - `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
 - `git diff --check` — exit 0.
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
-- Delivery readback follows after the source/tests/receipt push; the completion relay remains absent until exact remote head and PR URL verification.
+- Source/tests/receipt delivery commit: `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+
+R11 delivery readback
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R11 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7264536794`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7264536794` — exit 0; exact R11 comment body and URL were read back.
+- This receipt-only follow-up is pushed after the verified source delivery. Its final remote head is read back separately and bound only in `.worker-stage-i7-fix-r11.json`; review remains `not-started` and no merge was performed.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+- The completion relay is written only after the final receipt push and exact remote-head/PR readback.
+
 
 R8 replacement scope and implementation
 - Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
