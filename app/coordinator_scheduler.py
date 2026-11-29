@@ -4155,7 +4155,11 @@ class _LifecycleLiveLedger:
     active same-ledger operation owner selects the prepaid native live route.
     """
     __slots__ = ('live', 'peak', 'leases', 'next_ticket', '_failed')
-    LIMIT = 16777216
+    # I5 can legitimately exercise economy, staged projects, transport, and
+    # standing forces in one bounded mutation. The original 16 MiB ceiling was
+    # below the already-priced immutable geography plus that combined state;
+    # retain a finite cap while allowing the registered authorities to coexist.
+    LIMIT = 64 * 1024 * 1024
     ROW_LIMIT = 1048576
 
     def __init__(self):
@@ -4188,7 +4192,7 @@ class _LifecycleLiveLedger:
         charge = amount + 512
         if charge > self.LIMIT - self.live:
             self._failed=True
-            raise _LifecycleLiveLimit('live lifecycle material exceeds 16MiB')
+            raise _LifecycleLiveLimit('live lifecycle material exceeds configured bound')
         self.next_ticket += 1
         ticket = self.next_ticket
         self.live += charge
