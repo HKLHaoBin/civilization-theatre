@@ -17,6 +17,12 @@ def activation_api(method):
 
 
 _NO_PHYSICAL_ATTEMPT = object()
+_PUBLIC_PROVIDER_FAILURE_CODE = 'PROVIDER_FAILURE'
+
+
+def _safe_provider_failure_code(_error):
+    """Collapse provider-controlled diagnostics to one public category."""
+    return _PUBLIC_PROVIDER_FAILURE_CODE
 
 
 class Adjudicator:
@@ -496,9 +502,7 @@ class Adjudicator:
                     try:
                         crisis = self.world.crisis_state()
                         if crisis is not None:
-                            code = getattr(error, 'code', 'PROVIDER_FAILURE')
-                            if type(code) is not str or not code.strip():
-                                code = 'PROVIDER_FAILURE'
+                            code = _safe_provider_failure_code(error)
                             self.world.record_crisis_failure(
                                 'provider', code, person_id=person_id, intent_id=intent_id,
                                 cause_ref=dict(kind='provider', intent_id=intent_id,

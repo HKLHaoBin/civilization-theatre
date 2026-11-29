@@ -4,8 +4,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from app.actors import ActorHost
+from app.adjudication import _safe_provider_failure_code
 from app.scenario import ScenarioError, validate_scenario
-from app.world import WorldError, WorldStore, _crisis_on_death, _crisis_on_successor
+from app.world import (
+    WorldError,
+    WorldStore,
+    _crisis_on_death,
+    _crisis_on_successor,
+    _crisis_response_deliverable,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
@@ -159,8 +167,12 @@ class CrisisTests(unittest.TestCase):
             'vacancy-test', state['revision'] + 1,
             {'kind': 'lifecycle_job', 'job_id': 'job-test', 'generation': 1,
              'request_id': 'request-test', 'committed_revision': state['revision'] + 1})
-        self.assertEqual(state['_messages'][successor['id']][0]['text'], 'public inheritance text')
-        self.assertNotIn('public inheritance text', json.dumps(WorldStore._public(state), ensure_ascii=False))
+        self.assertEqual(state['_messages'][successor['id']], [])
+        public = WorldStore._public(state)
+        self.assertEqual(
+            public['crisis']['inheritances'][0]['artifact_ids'],
+            [public['crisis']['artifacts'][0]['id']])
+        self.assertNotIn('public inheritance text', json.dumps(public, ensure_ascii=False))
 
     def test_death_cleanup_makes_delivered_command_terminal(self):
         state = self._state()
@@ -173,6 +185,8 @@ class CrisisTests(unittest.TestCase):
         self.assertEqual(command['status'], 'cancelled_by_death')
         legacy = next(item for item in state['_commands'] if item['id'] == effect['command_id'])
         self.assertFalse(legacy['delivered'])
+        private_message = state['_messages'][recipient['id']][0]
+        self.assertFalse(_crisis_response_deliverable(state, private_message, recipient['id']))
         with self.assertRaises(WorldError) as error:
             world._crisis_record_response(
                 state, recipient, 'late-death-response', message, 'accepted', '', True)
@@ -187,6 +201,8 @@ class CrisisTests(unittest.TestCase):
         timeout = next(q for q in state['queue']
                        if q['kind'] == 'crisis_decision_timeout' and q['message_id'] == message['id'])
         self.assertEqual(timeout['at'], message['decision_due_at'])
+        private_message = state['_messages'][recipient['id']][0]
+        self.assertTrue(_crisis_response_deliverable(state, private_message, recipient['id']))
         state['queue'].remove(timeout)
         state['time'] = timeout['at']
         world._process_event(state, timeout)
@@ -195,6 +211,7 @@ class CrisisTests(unittest.TestCase):
         self.assertEqual(response['outcome'], 'unknown')
         self.assertEqual(message['terminal_reason'], 'decision_timeout')
         self.assertEqual(command['status'], 'unknown')
+        self.assertFalse(_crisis_response_deliverable(state, private_message, recipient['id']))
         with self.assertRaises(WorldError) as error:
             world._apply_action(
                 state, recipient, 'late-timeout-response',
@@ -248,6 +265,51 @@ class CrisisTests(unittest.TestCase):
              if item.get('country_id') == 'country-1'][-1],
             'country_restored')
         self.assertEqual(state['crisis']['country_status']['country-1'], 'active')
+        self.assertEqual(state['_messages'][successor_id], [])
+
+    def test_scripted_fallback_skips_non_deliverable_crisis_messages(self):
+        base = {
+            'id': 'crisis-message-redacted', 'from': 'person-redacted-sender',
+            'text': 'redacted crisis text', 'crisis_message_id': 'crisis-message-redacted',
+            'command_id': 'crisis-command-redacted',
+        }
+        for role in ('king', 'finance'):
+            for terminal in ('cancelled', 'timed_out', 'unknown', 'dead', 'terminal',
+                             'already_responded', 'otherwise_non_deliverable'):
+                with self.subTest(role=role, terminal=terminal):
+                    message = dict(base, crisis_response_deliverable=False)
+                    view = {
+                        'person': {'office': role, 'card': {}}, 'messages': [message],
+                        'contacts': [], 'observations': [],
+                    }
+                    action, _ = ActorHost._choose(view, [])
+                    self.assertNotIn(action['action'], ('crisis_respond', 'respond'))
+            message = dict(base, crisis_response_deliverable=True)
+            view = {
+                'person': {'office': role, 'card': {}}, 'messages': [message],
+                'contacts': [], 'observations': [],
+            }
+            action, _ = ActorHost._choose(view, [])
+            self.assertEqual(action['action'], 'crisis_respond')
+
+    def test_provider_failure_code_is_bounded_and_redacted_publicly(self):
+        class ProviderError(RuntimeError):
+            code = 'token=PRIVATE prompt=NEVER_PUBLIC exception=raw-detail'
+
+        error = ProviderError('token=PRIVATE prompt=NEVER_PUBLIC exception=raw-detail')
+        self.assertEqual(_safe_provider_failure_code(error), 'PROVIDER_FAILURE')
+        state = self._state()
+        world = WorldStore(SCRATCH / 'crisis-provider-failure.sqlite')
+        failure = world._crisis_failure(
+            state, 'provider', error.code, person_id='person-country-1-king',
+            intent_id='intent-redacted',
+            cause_ref={'kind': 'provider', 'intent_id': 'intent-redacted',
+                       'actor_person_id': 'person-country-1-king',
+                       'world_revision': state['revision']})
+        self.assertEqual(failure['code'], 'PROVIDER_FAILURE')
+        public = json.dumps(WorldStore._public(state), ensure_ascii=False)
+        self.assertNotIn(error.code, public)
+        self.assertNotIn(str(error), public)
 
 
 if __name__ == '__main__':

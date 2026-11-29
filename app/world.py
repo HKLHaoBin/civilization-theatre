@@ -706,6 +706,37 @@ def _crisis_public_sync(state):
         state['crisis'] = public_projection(state['_crisis'])
 
 
+def _crisis_response_deliverable(state, private_message, person_id):
+    """Return whether a private crisis message can still produce a response."""
+    crisis = state.get('_crisis')
+    if (type(crisis) is not dict or type(private_message) is not dict
+            or private_message.get('crisis_message_id') != private_message.get('id')
+            or private_message.get('recipient_person_id', person_id) != person_id):
+        return False
+    message_id = private_message.get('crisis_message_id')
+    message = next((item for item in crisis.get('messages', [])
+                    if item.get('id') == message_id), None)
+    if (message is None or message.get('recipient_person_id') != person_id
+            or message.get('status') != 'delivered'
+            or message.get('response_id') is not None
+            or message.get('terminal_reason') is not None
+            or type(message.get('decision_due_at')) is not int
+            or type(state.get('time')) is not int
+            or state['time'] >= message['decision_due_at']):
+        return False
+    if (not _lc_alive(state, message['sender_person_id'])
+            or not _lc_alive(state, message['recipient_person_id'])):
+        return False
+    command_id = message.get('command_id')
+    if command_id is not None:
+        command = next((item for item in crisis.get('commands', [])
+                        if item.get('id') == command_id), None)
+        if (command is None or command.get('status') != 'delivered'
+                or command.get('response_id') is not None):
+            return False
+    return True
+
+
 def _crisis_allocate(state, kind):
     crisis = state['_crisis']
     crisis['ordinal'] += 1
@@ -908,22 +939,15 @@ def _crisis_on_successor(state, former_person_id, successor_person_id, office_id
     crisis = state['_crisis']
     artifact_ids = [artifact['id'] for artifact in crisis['artifacts']
                     if artifact['public'] and artifact['author_person_id'] == former_person_id]
+    # Public artifacts remain visible through the crisis inheritance and
+    # transition ledgers.  The P09 introduction revision must keep the
+    # successor's private message map empty for replay.
     crisis['inheritances'].append(dict(
         id=_crisis_allocate(state, 'inheritance'), vacancy_id=vacancy_id,
         former_person_id=former_person_id, successor_person_id=successor_person_id,
         office_id=office_id, artifact_ids=artifact_ids, time=state['time'],
         revision=revision, cause_ref=cause_ref,
     ))
-    for artifact_id in artifact_ids:
-        artifact = next(item for item in crisis['artifacts'] if item['id'] == artifact_id)
-        text = state.get('_crisis_payloads', {}).get(artifact['message_id'])
-        if text is None:
-            continue
-        state['_messages'].setdefault(successor_person_id, []).append({
-            'id': f"crisis-artifact-{artifact_id}-{successor_person_id}",
-            'time': state['time'], 'from': artifact['author_person_id'], 'text': text,
-            'crisis_artifact_id': artifact_id, 'inherited': True,
-        })
     crisis['transitions'].append(dict(
         id=_crisis_allocate(state, 'inheritance-transition'),
         kind='public_inheritance_delivered', person_id=successor_person_id,
@@ -2517,8 +2541,15 @@ class WorldStore:
         location = next((p['name'] for p in state['places'] if p['id'] == person['location']), '旅途中')
         identity = {k:person[k] for k in ('id','name','country_id','office','card')}
         identity['location'] = location
+        messages = []
+        for message in state['_messages'][person_id]:
+            item = {k:v for k,v in message.items() if k!='project_knowledge_source'}
+            if message.get('crisis_message_id'):
+                item['crisis_response_deliverable'] = _crisis_response_deliverable(
+                    state, message, person_id)
+            messages.append(item)
         view = json.loads(_json({'person':identity, 'time':state['time'], 'revision':state['revision'], 'observations':state['_observations'][person_id]+self._military_observations(state, person),
-                                 'messages':[{k:v for k,v in m.items() if k!='project_knowledge_source'} for m in state['_messages'][person_id]], 'contacts':[{k:p[k] for k in ('id','name','office','country_id')} for p in state['persons'] if p['country_id'] == person['country_id']]}))
+                                 'messages':messages, 'contacts':[{k:p[k] for k in ('id','name','office','country_id')} for p in state['persons'] if p['country_id'] == person['country_id']]}))
         if '_lifecycle' in state:
             view['person'].update(alive=_lc_alive(state,person_id),current_office=_lc_tenure(state,person_id) is not None)
             for contact in view['contacts']:
@@ -4290,6 +4321,8 @@ class WorldStore:
                         message_id=None, cause_ref=None):
         if '_crisis' not in state:
             return None
+        if kind == 'provider':
+            code = 'PROVIDER_FAILURE'
         if (type(kind) is not str or not kind.strip() or len(kind) > 64
                 or type(code) is not str or not code.strip() or len(code) > 128
                 or type(cause_ref) is not dict):
