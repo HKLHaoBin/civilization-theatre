@@ -7,7 +7,7 @@ Stage
 - Branch: issue/i6
 - Base/head at entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65
 - Relay prompt candidate head: a1993e8251829ff30c5449890a7403ea335a0e0d; the preserved checkout already contained the verified R2 commits through f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65.
-- PR base/head read back before delivery: d982ac578113fc9bb74dbdd6422db5831068d5a2 / a1993e8251829ff30c5449890a7403ea335a0e0d
+- PR base/head read back at R3 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / f8e741f7fbf1d1de445e98032ed63a6a3a0e2b65
 - Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
 
 Implemented
@@ -102,6 +102,6 @@ External delivery
 - PR URL read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
 - PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
 - R3 source/test commit: be9360fa773b5db151c5926b9b6e5d03ef48759b.
-- R3 remote push and PR readback are pending the final delivery step below; no value is asserted before readback.
+- R3 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7262552070.
 - No merge, approval, self-review, force-push, or history rewrite was performed.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
