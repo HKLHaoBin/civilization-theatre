@@ -66,5 +66,9 @@ Not staged by design
 - Any cache, scratch, credential, environment, database, or build output.
 
 External delivery
-- Commit/push/PR readback fields are filled only after the exact remote head and PR URL are verified.
+- Initial implementation commit: 71e50516b3febdf858220a479ed16b8c12ee21c9.
+- Initial push of issue/i6 was verified at remote head 71e50516b3febdf858220a479ed16b8c12ee21c9.
+- GitHub assigned the created pull request #15: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
+- The requested PR #16 did not exist when queried; GitHub assigned the next available PR number #15. No unrelated PR #16 was fabricated.
+- Final receipt metadata is updated only after the follow-up receipt commit is pushed and its remote head is read back.
 - Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
