@@ -152,6 +152,47 @@ class ProviderRoutingTests(unittest.TestCase):
 
         self.assertEqual(gateway.closed, 1)
 
+    def test_bound_real_router_stop_closes_router_and_gateway(self):
+        gateway = _Gateway()
+        router = ProviderRouter('real')
+        router_closed = []
+        original_close = router.close
+
+        def close_router():
+            router_closed.append(True)
+            original_close()
+
+        router.close = close_router
+        host = cast(Any, object.__new__(ActorHost))
+        host.real_gateway = gateway
+        host.provider_router = None
+        host._worker_lock = threading.RLock()
+        host._process = None
+        host._responses = queue.Queue()
+        host._readers = []
+
+        host.bind_provider_router(router)
+        host._stop()
+
+        self.assertEqual(router_closed, [True])
+        self.assertEqual(gateway.closed, 1)
+
+    def test_bound_real_router_does_not_double_close_adapter_gateway(self):
+        gateway = _Gateway()
+        adapter = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=adapter, dm=adapter)
+        host = cast(Any, object.__new__(ActorHost))
+        host.real_gateway = gateway
+        host.provider_router = router
+        host._worker_lock = threading.RLock()
+        host._process = None
+        host._responses = queue.Queue()
+        host._readers = []
+
+        host._stop()
+
+        self.assertEqual(gateway.closed, 1)
+
 
 class CredentialAndSettingsTests(unittest.TestCase):
     def test_synthetic_credential_is_opaque_and_role_dm_refs_are_independent(self):

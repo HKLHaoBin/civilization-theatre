@@ -405,9 +405,18 @@ class ActorHost:
     def _stop(self):
         router = getattr(self, 'provider_router', None)
         gateway = getattr(self, 'real_gateway', None)
+        router_closes_gateway = False
+        if router is not None and gateway is not None:
+            router_closes_gateway = any(
+                getattr(adapter, 'gateway', None) is gateway
+                for adapter in (getattr(router, 'roles', None),
+                                getattr(router, 'dm_adapter', None),
+                                getattr(router, 'pi', None))
+            )
         if router is not None:
             router.close()
-        elif gateway is not None:
+        # RealProviderAdapter already closes this gateway through the router.
+        if gateway is not None and not router_closes_gateway:
             gateway.close()
         with self._worker_lock:
             return self._stop_worker()
