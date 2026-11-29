@@ -23,9 +23,9 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    FreeSid, GetFileSecurityW, GetTokenInformation, SetFileSecurityW, TokenAppContainerSid,
-    TokenIsAppContainer, ACL, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES,
-    TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY,
+    FreeSid, GetFileSecurityW, GetSecurityDescriptorDacl, GetTokenInformation, SetFileSecurityW,
+    TokenAppContainerSid, TokenIsAppContainer, ACL, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_CAPABILITIES, TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW,
@@ -277,6 +277,14 @@ impl HandleLedger {
             self.close_failures.load(Ordering::SeqCst),
         )
     }
+
+    fn record_close(&self, result: i32) {
+        if result == FALSE {
+            self.close_failures.fetch_add(1, Ordering::SeqCst);
+        } else {
+            self.closed.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 
 struct OwnedHandle {
@@ -304,10 +312,7 @@ impl OwnedHandle {
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
         let closed = unsafe { CloseHandle(self.raw) };
-        if closed == FALSE {
-            self.ledger.close_failures.fetch_add(1, Ordering::SeqCst);
-        }
-        self.ledger.closed.fetch_add(1, Ordering::SeqCst);
+        self.ledger.record_close(closed);
     }
 }
 
@@ -378,6 +383,7 @@ struct Profile {
     sid_string: String,
     deleted: bool,
     sid_freed: bool,
+    cleanup_deferred: bool,
 }
 
 impl Profile {
@@ -447,7 +453,12 @@ impl Profile {
             sid_string,
             deleted: false,
             sid_freed: false,
+            cleanup_deferred: false,
         })
+    }
+
+    fn defer_cleanup(&mut self) {
+        self.cleanup_deferred = true;
     }
 
     fn delete(&mut self) -> Result<()> {
@@ -475,7 +486,7 @@ impl Profile {
 
 impl Drop for Profile {
     fn drop(&mut self) {
-        if !self.deleted {
+        if !self.deleted && !self.cleanup_deferred {
             unsafe { DeleteAppContainerProfile(self.name.as_ptr()) };
         }
         self.free_sid();
@@ -514,12 +525,26 @@ struct LockedPath {
 
 struct WorkspaceAclLock {
     handle: OwnedHandle,
+    released: bool,
+}
+
+impl WorkspaceAclLock {
+    fn release(&mut self) -> Result<()> {
+        if self.released {
+            return Ok(());
+        }
+        if unsafe { ReleaseMutex(self.handle.raw()) } == FALSE {
+            return Err(RuntimeError::win("RELEASE_WORKSPACE_ACL_LOCK"));
+        }
+        self.released = true;
+        Ok(())
+    }
 }
 
 impl Drop for WorkspaceAclLock {
     fn drop(&mut self) {
-        unsafe {
-            ReleaseMutex(self.handle.raw());
+        if !self.released && unsafe { ReleaseMutex(self.handle.raw()) } == FALSE {
+            eprintln!("workspace ACL mutex release failed");
         }
     }
 }
@@ -531,6 +556,21 @@ fn workspace_mutex_name(workspace: &Path) -> String {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     format!("Local\\civilization-theatre-acl-{hash:016x}")
+}
+
+fn classify_workspace_lock_wait(wait: u32, error_code: u32) -> Result<()> {
+    match wait {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_ABANDONED => Err(RuntimeError::code(
+            "WORKSPACE_ACL_LOCK_ABANDONED",
+            WAIT_ABANDONED,
+        )),
+        WAIT_TIMEOUT => Err(RuntimeError::code("WORKSPACE_ACL_LOCK_BUSY", WAIT_TIMEOUT)),
+        _ => Err(RuntimeError::code(
+            "WORKSPACE_ACL_LOCK_WAIT_FAILED",
+            error_code,
+        )),
+    }
 }
 
 fn walk_tree(root: &Path) -> Result<Vec<PathBuf>> {
@@ -552,6 +592,35 @@ fn walk_tree(root: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(paths)
+}
+
+fn dacl_baseline_available(dacl_present: i32, dacl: *mut ACL) -> bool {
+    dacl_present != FALSE && !dacl.is_null()
+}
+
+unsafe fn require_dacl_baseline(
+    security_descriptor: PSECURITY_DESCRIPTOR,
+    operation: &'static str,
+) -> Result<()> {
+    if security_descriptor.is_null() {
+        return Err(RuntimeError::code(operation, ERROR_INVALID_PARAMETER));
+    }
+    let mut dacl_present = FALSE;
+    let mut dacl: *mut ACL = null_mut();
+    let mut dacl_defaulted = FALSE;
+    if GetSecurityDescriptorDacl(
+        security_descriptor,
+        &mut dacl_present,
+        &mut dacl,
+        &mut dacl_defaulted,
+    ) == FALSE
+    {
+        return Err(RuntimeError::win("GET_SECURITY_DESCRIPTOR_DACL"));
+    }
+    if !dacl_baseline_available(dacl_present, dacl) {
+        return Err(RuntimeError::code(operation, ERROR_INVALID_PARAMETER));
+    }
+    Ok(())
 }
 
 struct AclLedger {
@@ -581,22 +650,31 @@ impl AclLedger {
         if handle_is_invalid(raw) {
             return Err(RuntimeError::win("CREATE_WORKSPACE_ACL_LOCK"));
         }
-        let wait = unsafe { WaitForSingleObject(raw, 0) };
-        if wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED {
-            unsafe {
-                CloseHandle(raw);
-            }
-            return Err(RuntimeError::code(
-                "WORKSPACE_ACL_LOCK_BUSY",
-                if wait == WAIT_TIMEOUT {
-                    WAIT_TIMEOUT
-                } else {
-                    unsafe { GetLastError() }
-                },
-            ));
-        }
         let handle = unsafe { OwnedHandle::from_raw(raw, handle_ledger)? };
-        self.workspace_lock = Some(WorkspaceAclLock { handle });
+        let wait = unsafe { WaitForSingleObject(raw, 0) };
+        if wait == WAIT_ABANDONED {
+            let recovery = if unsafe { ReleaseMutex(raw) } == FALSE {
+                Err(RuntimeError::win("RECOVER_WORKSPACE_ACL_LOCK"))
+            } else {
+                Ok(())
+            };
+            drop(handle);
+            recovery?;
+            return classify_workspace_lock_wait(wait, WAIT_ABANDONED);
+        }
+        if wait != WAIT_OBJECT_0 {
+            let error_code = if wait == WAIT_TIMEOUT {
+                WAIT_TIMEOUT
+            } else {
+                unsafe { GetLastError() }
+            };
+            drop(handle);
+            return classify_workspace_lock_wait(wait, error_code);
+        }
+        self.workspace_lock = Some(WorkspaceAclLock {
+            handle,
+            released: false,
+        });
         Ok(())
     }
 
@@ -674,9 +752,19 @@ impl AclLedger {
         Ok(identity)
     }
 
-    fn release_locks(&mut self) {
+    fn release_locks(&mut self) -> Result<()> {
         self.locks.clear();
-        self.workspace_lock.take();
+        if let Some(mut lock) = self.workspace_lock.take() {
+            lock.release()?;
+        }
+        Ok(())
+    }
+
+    fn abandon_cleanup(&mut self) {
+        self.locks.clear();
+        if let Some(lock) = self.workspace_lock.take() {
+            std::mem::forget(lock);
+        }
     }
 
     fn capture_tree(&mut self, root: &Path, handle_ledger: &Arc<HandleLedger>) -> Result<()> {
@@ -744,6 +832,12 @@ impl AclLedger {
             ));
         }
         descriptor.truncate(returned as usize);
+        unsafe {
+            require_dacl_baseline(
+                descriptor.as_mut_ptr() as PSECURITY_DESCRIPTOR,
+                "PATH_DACL_BASELINE_UNAVAILABLE",
+            )?;
+        }
         self.snapshots.push(AclSnapshot { path, descriptor });
         Ok(())
     }
@@ -847,13 +941,10 @@ fn capture_path_chain(
     Ok(())
 }
 
-unsafe fn update_acl(
+unsafe fn existing_dacl(
     path: &Path,
-    sid: PSID,
-    access: u32,
-    mode: i32,
-    inheritance: u32,
-) -> Result<()> {
+    operation: &'static str,
+) -> Result<(*mut ACL, PSECURITY_DESCRIPTOR)> {
     let object_name = wide(path);
     let mut old_dacl: *mut ACL = null_mut();
     let mut security_descriptor: PSECURITY_DESCRIPTOR = null_mut();
@@ -868,8 +959,29 @@ unsafe fn update_acl(
         &mut security_descriptor,
     );
     if result != 0 {
-        return Err(RuntimeError::code("GET_PATH_DACL", result));
+        return Err(RuntimeError::code(operation, result));
     }
+    if old_dacl.is_null() || security_descriptor.is_null() {
+        if !security_descriptor.is_null() {
+            LocalFree(security_descriptor as *mut c_void);
+        }
+        return Err(RuntimeError::code(
+            "PATH_DACL_BASELINE_UNAVAILABLE",
+            ERROR_INVALID_PARAMETER,
+        ));
+    }
+    Ok((old_dacl, security_descriptor))
+}
+
+unsafe fn update_acl(
+    path: &Path,
+    sid: PSID,
+    access: u32,
+    mode: i32,
+    inheritance: u32,
+) -> Result<()> {
+    let object_name = wide(path);
+    let (old_dacl, security_descriptor) = existing_dacl(path, "GET_PATH_DACL")?;
 
     let mut trustee = TRUSTEE_W::default();
     trustee.TrusteeForm = TRUSTEE_IS_SID;
@@ -882,10 +994,15 @@ unsafe fn update_acl(
     let mut new_dacl: *mut ACL = null_mut();
     let result = SetEntriesInAclW(1, &mut entry, old_dacl, &mut new_dacl);
     if result != 0 {
-        if !security_descriptor.is_null() {
-            LocalFree(security_descriptor as *mut c_void);
-        }
+        LocalFree(security_descriptor as *mut c_void);
         return Err(RuntimeError::code("BUILD_PATH_DACL", result));
+    }
+    if new_dacl.is_null() {
+        LocalFree(security_descriptor as *mut c_void);
+        return Err(RuntimeError::code(
+            "BUILD_PATH_DACL_NULL",
+            ERROR_INVALID_PARAMETER,
+        ));
     }
     let result = SetNamedSecurityInfoW(
         object_name.as_ptr(),
@@ -899,9 +1016,7 @@ unsafe fn update_acl(
     if !new_dacl.is_null() {
         LocalFree(new_dacl as *mut c_void);
     }
-    if !security_descriptor.is_null() {
-        LocalFree(security_descriptor as *mut c_void);
-    }
+    LocalFree(security_descriptor as *mut c_void);
     if result != 0 {
         return Err(RuntimeError::code("SET_PATH_DACL", result));
     }
@@ -914,21 +1029,7 @@ unsafe fn remove_sid_acl(path: &Path, sid: PSID) -> Result<()> {
 
 unsafe fn replace_with_deny_acl(path: &Path, sid: PSID) -> Result<()> {
     let object_name = wide(path);
-    let mut old_dacl: *mut ACL = null_mut();
-    let mut security_descriptor: PSECURITY_DESCRIPTOR = null_mut();
-    let result = GetNamedSecurityInfoW(
-        object_name.as_ptr(),
-        SE_FILE_OBJECT,
-        DACL_SECURITY_INFORMATION,
-        null_mut(),
-        null_mut(),
-        &mut old_dacl,
-        null_mut(),
-        &mut security_descriptor,
-    );
-    if result != 0 {
-        return Err(RuntimeError::code("GET_DENY_PATH_DACL", result));
-    }
+    let (old_dacl, security_descriptor) = existing_dacl(path, "GET_DENY_PATH_DACL")?;
     let mut trustee = TRUSTEE_W::default();
     trustee.TrusteeForm = TRUSTEE_IS_SID;
     trustee.ptstrName = sid as *mut u16;
@@ -939,10 +1040,15 @@ unsafe fn replace_with_deny_acl(path: &Path, sid: PSID) -> Result<()> {
     let mut without_sid: *mut ACL = null_mut();
     let result = SetEntriesInAclW(1, &mut revoke, old_dacl, &mut without_sid);
     if result != 0 {
-        if !security_descriptor.is_null() {
-            LocalFree(security_descriptor as *mut c_void);
-        }
+        LocalFree(security_descriptor as *mut c_void);
         return Err(RuntimeError::code("REVOKE_DENY_PATH_SID", result));
+    }
+    if without_sid.is_null() {
+        LocalFree(security_descriptor as *mut c_void);
+        return Err(RuntimeError::code(
+            "REVOKE_DENY_PATH_SID_NULL",
+            ERROR_INVALID_PARAMETER,
+        ));
     }
 
     let mut deny = EXPLICIT_ACCESS_W::default();
@@ -955,10 +1061,15 @@ unsafe fn replace_with_deny_acl(path: &Path, sid: PSID) -> Result<()> {
         LocalFree(without_sid as *mut c_void);
     }
     if result != 0 {
-        if !security_descriptor.is_null() {
-            LocalFree(security_descriptor as *mut c_void);
-        }
+        LocalFree(security_descriptor as *mut c_void);
         return Err(RuntimeError::code("BUILD_DENY_PATH_DACL", result));
+    }
+    if new_dacl.is_null() {
+        LocalFree(security_descriptor as *mut c_void);
+        return Err(RuntimeError::code(
+            "BUILD_DENY_PATH_DACL_NULL",
+            ERROR_INVALID_PARAMETER,
+        ));
     }
     let result = SetNamedSecurityInfoW(
         object_name.as_ptr(),
@@ -972,9 +1083,7 @@ unsafe fn replace_with_deny_acl(path: &Path, sid: PSID) -> Result<()> {
     if !new_dacl.is_null() {
         LocalFree(new_dacl as *mut c_void);
     }
-    if !security_descriptor.is_null() {
-        LocalFree(security_descriptor as *mut c_void);
-    }
+    LocalFree(security_descriptor as *mut c_void);
     if result != 0 {
         return Err(RuntimeError::code("SET_DENY_PATH_DACL", result));
     }
@@ -1323,6 +1432,7 @@ impl Drop for StartupAttributes {
 }
 
 const CLEANUP_EXIT_CODE: u32 = 0xE001_0002;
+const PROCESS_TREE_NOT_QUIESCENT: &'static str = "PROCESS_TREE_NOT_QUIESCENT";
 
 struct ProcessCleanupGuard {
     job: HANDLE,
@@ -1384,8 +1494,8 @@ impl ProcessCleanupGuard {
 impl Drop for ProcessCleanupGuard {
     fn drop(&mut self) {
         if self.armed {
-            unsafe {
-                let _ = self.terminate_and_wait(CLEANUP_EXIT_CODE);
+            if let Err(error) = unsafe { self.terminate_and_wait(CLEANUP_EXIT_CODE) } {
+                eprintln!("process tree cleanup failed: {error}");
             }
         }
     }
@@ -1415,6 +1525,30 @@ impl JobReceipt {
     }
 }
 
+fn merge_process_cleanup_result<T>(operation: Result<T>, cleanup: Result<()>) -> Result<T> {
+    match cleanup {
+        Ok(()) => operation,
+        Err(error) => Err(RuntimeError::code(PROCESS_TREE_NOT_QUIESCENT, error.code)),
+    }
+}
+
+fn cleanup_failed(
+    acl_restored: bool,
+    lock_released: bool,
+    profile_deleted: bool,
+    custody_removed: bool,
+    opened: usize,
+    closed: usize,
+    close_failures: usize,
+) -> bool {
+    !acl_restored
+        || !lock_released
+        || !profile_deleted
+        || !custody_removed
+        || close_failures != 0
+        || opened != closed
+}
+
 unsafe fn query_job(job: HANDLE, peak_active_processes: u64) -> Result<JobReceipt> {
     let mut accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = zeroed();
     let mut returned = 0u32;
@@ -1436,6 +1570,13 @@ unsafe fn query_job(job: HANDLE, peak_active_processes: u64) -> Result<JobReceip
         kill_on_job_close: true,
         tree_quiescent: accounting.ActiveProcesses == 0,
     })
+}
+
+struct ProcessRunResult {
+    identity: ProcessIdentity,
+    exit_code: u32,
+    shutdown: ShutdownKind,
+    job: JobReceipt,
 }
 
 unsafe fn configure_job(job: HANDLE) -> Result<()> {
@@ -1666,43 +1807,81 @@ impl IsolationRuntime {
             &handle_ledger,
             &mut acl_ledger,
         );
-        let acl_restored = acl_ledger.restore(profile.sid).is_ok();
-        acl_ledger.release_locks();
-        let profile_deleted = profile.delete().is_ok();
-        let custody_removed = fs::remove_dir_all(&custody).is_ok();
+        if matches!(
+            result.as_ref(),
+            Err(error) if error.operation == PROCESS_TREE_NOT_QUIESCENT
+        ) {
+            profile.defer_cleanup();
+            acl_ledger.abandon_cleanup();
+            return result;
+        }
+
+        let acl_restore_result = acl_ledger.restore(profile.sid);
+        let acl_restored = acl_restore_result.is_ok();
+        let lock_release_result = acl_ledger.release_locks();
+        let lock_released = lock_release_result.is_ok();
+        let profile_result = profile.delete();
+        let profile_deleted = profile_result.is_ok();
+        let custody_result = fs::remove_dir_all(&custody)
+            .map_err(|_| RuntimeError::code("REMOVE_CUSTODY_DIRECTORY", ERROR_INVALID_PARAMETER));
+        let custody_removed = custody_result.is_ok();
+        let (opened, closed, failures) = handle_ledger.snapshot();
+        let cleanup_failed = cleanup_failed(
+            acl_restored,
+            lock_released,
+            profile_deleted,
+            custody_removed,
+            opened,
+            closed,
+            failures,
+        );
         match result {
             Ok(mut receipt) => {
                 receipt.profile_deleted = profile_deleted;
                 receipt.custody_removed = custody_removed;
                 receipt.acl_restored = acl_restored;
-                let (opened, closed, failures) = handle_ledger.snapshot();
                 receipt.handles_opened = opened;
                 receipt.handles_closed = closed;
                 receipt.handles_outstanding = opened.saturating_sub(closed);
                 receipt.handle_close_failures = failures;
+                if let Err(error) = acl_restore_result {
+                    receipt.errors.push(error.operation.to_string());
+                }
+                if let Err(error) = lock_release_result {
+                    receipt
+                        .errors
+                        .push(format!("WORKSPACE_ACL_LOCK_RELEASE_FAILED: {error}"));
+                }
                 if !acl_restored {
-                    receipt.status = "degraded";
-                    receipt.errors.push("PATH_DACL_RESTORE_FAILED".to_string());
+                    receipt.status = "failed";
                 }
                 if !profile_deleted {
-                    receipt.status = "degraded";
+                    receipt.status = "failed";
                     receipt
                         .errors
                         .push("APPCONTAINER_PROFILE_CLEANUP_FAILED".to_string());
                 }
                 if !custody_removed {
-                    receipt.status = "degraded";
+                    receipt.status = "failed";
                     receipt
                         .errors
                         .push("CUSTODY_DIRECTORY_CLEANUP_FAILED".to_string());
                 }
-                if failures != 0 || opened != closed {
-                    receipt.status = "degraded";
+                if failures != 0 {
+                    receipt.status = "failed";
+                    receipt.errors.push("HANDLE_CLOSE_FAILED".to_string());
+                }
+                if opened != closed {
+                    receipt.status = "failed";
+                    receipt.errors.push("HANDLES_OUTSTANDING".to_string());
+                }
+                if cleanup_failed {
+                    receipt.status = "failed";
                 }
                 Ok(receipt)
             }
             Err(error) => {
-                if !acl_restored || !profile_deleted || !custody_removed {
+                if cleanup_failed {
                     return Err(RuntimeError::code("RUNTIME_CLEANUP_FAILED", error.code));
                 }
                 Err(error)
@@ -1838,106 +2017,131 @@ impl IsolationRuntime {
             unsafe { OwnedHandle::from_raw(process_information.hProcess, handle_ledger)? };
         let mut process_cleanup = ProcessCleanupGuard::new(job.raw(), process.raw());
         let thread = unsafe { OwnedHandle::from_raw(process_information.hThread, handle_ledger)? };
-        unsafe {
-            if AssignProcessToJobObject(job.raw(), process.raw()) == FALSE {
-                let error = GetLastError();
-                return Err(RuntimeError::code("ASSIGN_PROCESS_TO_JOB", error));
-            }
-            process_cleanup.assigned = true;
-        }
-
-        let token_raw = unsafe {
-            let mut token = null_mut();
-            if OpenProcessToken(process.raw(), TOKEN_QUERY, &mut token) == FALSE {
-                return Err(RuntimeError::win("OPEN_PROCESS_TOKEN"));
-            }
-            token
-        };
-        let token = unsafe { OwnedHandle::from_raw(token_raw, handle_ledger)? };
-        let identity = token_identity(
-            token.raw(),
-            &profile.sid_string,
-            process_information.dwProcessId,
-        )?;
-        unsafe {
-            if ResumeThread(thread.raw()) == WAIT_FAILED {
-                return Err(RuntimeError::win("RESUME_APPCONTAINER_PROCESS"));
-            }
-        }
-
-        let mut peak_active_processes = unsafe { query_job(job.raw(), 0)? }.active_processes;
-        let deadline = Instant::now() + config.timeout;
-        let wait_result = loop {
-            let now = Instant::now();
-            if now >= deadline {
-                break WAIT_TIMEOUT;
-            }
-            let remaining = deadline.duration_since(now);
-            let wait_ms = remaining.as_millis().min(50).max(1) as u32;
-            let result = unsafe { WaitForSingleObject(process.raw(), wait_ms) };
-            let snapshot = unsafe { query_job(job.raw(), peak_active_processes)? };
-            peak_active_processes = peak_active_processes.max(snapshot.active_processes);
-            if result != WAIT_TIMEOUT {
-                break result;
-            }
-        };
-        let mut shutdown;
-        let mut exit_code = 0u32;
-        if wait_result == WAIT_TIMEOUT {
+        let execution = (|| -> Result<ProcessRunResult> {
             unsafe {
-                process_cleanup.terminate_and_wait(TIMEOUT_EXIT_CODE)?;
-                if GetExitCodeProcess(process.raw(), &mut exit_code) == FALSE {
-                    return Err(RuntimeError::win("GET_TIMEOUT_EXIT_CODE"));
+                if AssignProcessToJobObject(job.raw(), process.raw()) == FALSE {
+                    let error = GetLastError();
+                    return Err(RuntimeError::code("ASSIGN_PROCESS_TO_JOB", error));
                 }
+                process_cleanup.assigned = true;
             }
-            shutdown = ShutdownKind::Timeout;
-        } else if wait_result == WAIT_OBJECT_0 {
-            unsafe {
-                if GetExitCodeProcess(process.raw(), &mut exit_code) == FALSE {
-                    return Err(RuntimeError::win("GET_PROCESS_EXIT_CODE"));
+
+            let token_raw = unsafe {
+                let mut token = null_mut();
+                if OpenProcessToken(process.raw(), TOKEN_QUERY, &mut token) == FALSE {
+                    return Err(RuntimeError::win("OPEN_PROCESS_TOKEN"));
                 }
-            }
-            shutdown = if exit_code == 0 {
-                ShutdownKind::Normal
-            } else {
-                ShutdownKind::Abnormal
+                token
             };
-        } else {
-            return Err(RuntimeError::win("WAIT_APPCONTAINER_PROCESS"));
-        }
-
-        let mut job_receipt = unsafe { query_job(job.raw(), peak_active_processes)? };
-        if job_receipt.active_processes != 0 {
+            let token = unsafe { OwnedHandle::from_raw(token_raw, handle_ledger)? };
+            let identity = token_identity(
+                token.raw(),
+                &profile.sid_string,
+                process_information.dwProcessId,
+            )?;
             unsafe {
-                process_cleanup.terminate_and_wait(CLEANUP_EXIT_CODE)?;
-                job_receipt = query_job(job.raw(), peak_active_processes)?;
+                if ResumeThread(thread.raw()) == WAIT_FAILED {
+                    return Err(RuntimeError::win("RESUME_APPCONTAINER_PROCESS"));
+                }
             }
-            shutdown = ShutdownKind::Abnormal;
+
+            let mut peak_active_processes = unsafe { query_job(job.raw(), 0)? }.active_processes;
+            let deadline = Instant::now() + config.timeout;
+            let wait_result = loop {
+                let now = Instant::now();
+                if now >= deadline {
+                    break WAIT_TIMEOUT;
+                }
+                let remaining = deadline.duration_since(now);
+                let wait_ms = remaining.as_millis().min(50).max(1) as u32;
+                let result = unsafe { WaitForSingleObject(process.raw(), wait_ms) };
+                let snapshot = unsafe { query_job(job.raw(), peak_active_processes)? };
+                peak_active_processes = peak_active_processes.max(snapshot.active_processes);
+                if result != WAIT_TIMEOUT {
+                    break result;
+                }
+            };
+            let mut shutdown;
+            let mut exit_code = 0u32;
+            if wait_result == WAIT_TIMEOUT {
+                unsafe {
+                    process_cleanup.terminate_and_wait(TIMEOUT_EXIT_CODE)?;
+                    if GetExitCodeProcess(process.raw(), &mut exit_code) == FALSE {
+                        return Err(RuntimeError::win("GET_TIMEOUT_EXIT_CODE"));
+                    }
+                }
+                shutdown = ShutdownKind::Timeout;
+            } else if wait_result == WAIT_OBJECT_0 {
+                unsafe {
+                    if GetExitCodeProcess(process.raw(), &mut exit_code) == FALSE {
+                        return Err(RuntimeError::win("GET_PROCESS_EXIT_CODE"));
+                    }
+                }
+                shutdown = if exit_code == 0 {
+                    ShutdownKind::Normal
+                } else {
+                    ShutdownKind::Abnormal
+                };
+            } else {
+                return Err(RuntimeError::win("WAIT_APPCONTAINER_PROCESS"));
+            }
+
+            let mut job_receipt = unsafe { query_job(job.raw(), peak_active_processes)? };
+            if job_receipt.active_processes != 0 {
+                unsafe {
+                    process_cleanup.terminate_and_wait(CLEANUP_EXIT_CODE)?;
+                    job_receipt = query_job(job.raw(), peak_active_processes)?;
+                }
+                shutdown = ShutdownKind::Abnormal;
+            }
+            if !job_receipt.tree_quiescent {
+                return Err(RuntimeError::code(
+                    PROCESS_TREE_NOT_QUIESCENT,
+                    ERROR_INVALID_PARAMETER,
+                ));
+            }
+
+            Ok(ProcessRunResult {
+                identity,
+                exit_code,
+                shutdown,
+                job: job_receipt,
+            })
+        })();
+
+        let termination = unsafe { process_cleanup.terminate_and_wait(CLEANUP_EXIT_CODE) }
+            .map_err(|error| RuntimeError::code(PROCESS_TREE_NOT_QUIESCENT, error.code));
+        let mut execution = merge_process_cleanup_result(execution, termination)?;
+        let final_job = unsafe {
+            query_job(job.raw(), execution.job.peak_active_processes)
+                .map_err(|error| RuntimeError::code(PROCESS_TREE_NOT_QUIESCENT, error.code))?
+        };
+        if !final_job.tree_quiescent {
+            return Err(RuntimeError::code(
+                PROCESS_TREE_NOT_QUIESCENT,
+                ERROR_INVALID_PARAMETER,
+            ));
         }
+        execution.job = final_job;
 
         let child_report = config.report_path.as_ref().and_then(|path| {
             scoped_path(workspace, path, "REPORT_PATH_OUTSIDE_WORKSPACE")
                 .ok()
                 .and_then(|path| fs::read_to_string(path).ok())
         });
-        drop(token);
+        process_cleanup.disarm();
         drop(thread);
         drop(process);
         drop(attributes);
         drop(job);
-        process_cleanup.disarm();
 
-        let mut errors = Vec::new();
-        if !job_receipt.tree_quiescent {
-            errors.push("JOB_TREE_NOT_QUIESCENT".to_string());
-        }
         Ok(RunReceipt {
             schema: "civilization-theatre-isolation-receipt-v1",
-            status: if errors.is_empty() { "ok" } else { "degraded" },
-            shutdown,
-            process_identity: identity,
-            exit_code,
-            job: job_receipt,
+            status: "ok",
+            shutdown: execution.shutdown,
+            process_identity: execution.identity,
+            exit_code: execution.exit_code,
+            job: execution.job,
             paths,
             profile_name: String::from_utf16_lossy(
                 &profile.name[..profile.name.len().saturating_sub(1)],
@@ -1952,7 +2156,7 @@ impl IsolationRuntime {
             handles_outstanding: 0,
             handle_close_failures: 0,
             child_report,
-            errors,
+            errors: Vec::new(),
         })
     }
 }
@@ -1969,4 +2173,74 @@ pub fn prepare_workspace(path: &Path) -> Result<()> {
         return Ok(());
     }
     fs::create_dir_all(&path).map_err(|_| RuntimeError::win("CREATE_WORKSPACE"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_dacl_baseline_is_rejected_before_mutation() {
+        assert!(!dacl_baseline_available(FALSE, null_mut()));
+        assert!(!dacl_baseline_available(1, null_mut()));
+        assert!(!dacl_baseline_available(FALSE, 1usize as *mut ACL));
+        assert!(dacl_baseline_available(1, 1usize as *mut ACL));
+    }
+
+    #[test]
+    fn abandoned_workspace_lock_is_not_a_clean_acquisition() {
+        let error = classify_workspace_lock_wait(WAIT_ABANDONED, WAIT_ABANDONED)
+            .expect_err("abandoned mutex must fail closed");
+        assert_eq!(error.operation, "WORKSPACE_ACL_LOCK_ABANDONED");
+        assert_eq!(error.code, WAIT_ABANDONED);
+    }
+
+    #[test]
+    fn pre_assignment_failure_does_not_hide_process_cleanup_failure() {
+        let operation: Result<u8> = Err(RuntimeError::code("ASSIGN_PROCESS_TO_JOB", 5));
+        let cleanup = Err(RuntimeError::code("TERMINATE_PROCESS", 6));
+        let error = merge_process_cleanup_result(operation, cleanup)
+            .expect_err("cleanup failure must be returned");
+        assert_eq!(error.operation, PROCESS_TREE_NOT_QUIESCENT);
+        assert_eq!(error.code, 6);
+
+        let operation: Result<u8> = Err(RuntimeError::code("ASSIGN_PROCESS_TO_JOB", 5));
+        let error = merge_process_cleanup_result(operation, Ok(()))
+            .expect_err("the original assignment failure must remain visible");
+        assert_eq!(error.operation, "ASSIGN_PROCESS_TO_JOB");
+        assert_eq!(error.code, 5);
+    }
+
+    #[test]
+    fn failed_close_is_not_counted_as_closed() {
+        let ledger = HandleLedger::new();
+        ledger.opened.fetch_add(1, Ordering::SeqCst);
+        ledger.record_close(FALSE);
+        assert_eq!(ledger.snapshot(), (1, 0, 1));
+
+        ledger.record_close(1);
+        assert_eq!(ledger.snapshot(), (1, 1, 1));
+    }
+
+    #[test]
+    fn every_cleanup_failure_marks_the_receipt_non_success() {
+        let success = (true, true, true, true, 4, 4, 0);
+        assert!(!cleanup_failed(
+            success.0, success.1, success.2, success.3, success.4, success.5, success.6
+        ));
+
+        let cases = [
+            (false, true, true, true, 4, 4, 0),
+            (true, false, true, true, 4, 4, 0),
+            (true, true, false, true, 4, 4, 0),
+            (true, true, true, false, 4, 4, 0),
+            (true, true, true, true, 4, 3, 0),
+            (true, true, true, true, 4, 4, 1),
+        ];
+        for case in cases {
+            assert!(cleanup_failed(
+                case.0, case.1, case.2, case.3, case.4, case.5, case.6
+            ));
+        }
+    }
 }

@@ -91,7 +91,13 @@ fn main() {
         timeout: Duration::from_millis(timeout_ms),
     };
     match IsolationRuntime::run(config) {
-        Ok(receipt) => println!("{}", receipt.to_json()),
+        Ok(receipt) => {
+            let success = receipt.status == "ok";
+            println!("{}", receipt.to_json());
+            if !success {
+                std::process::exit(1);
+            }
+        }
         Err(error) => {
             eprintln!("isolation runtime failed: {}", error);
             std::process::exit(1);
