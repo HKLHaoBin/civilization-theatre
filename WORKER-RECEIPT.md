@@ -100,6 +100,14 @@ R10 permitted checks and exits
 - `git diff --check` — exit 0.
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
+R10 delivery readback
+- Source/tests/docs commit: `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R10 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7263718344`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7263718344` — exit 0; exact R10 comment body and URL were read back.
+- This receipt update is documentation-only and follows the verified source push and PR delivery note. The final remote head after this receipt update must be read back separately and bound only in `.worker-stage-i7-fix-r10.json`; review remains `not-started` and no merge was performed.
+
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
 - Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local `f5494957cc7cd2070a70b6d111d03b8a9ccc6fa0`; required current base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
