@@ -14,6 +14,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -403,6 +404,7 @@ class ActorHost:
         return response.get('result', response)
 
     def _stop(self):
+        original_error = sys.exc_info()[1]
         router = getattr(self, 'provider_router', None)
         gateway = getattr(self, 'real_gateway', None)
         router_closes_gateway = False
@@ -413,13 +415,35 @@ class ActorHost:
                                 getattr(router, 'dm_adapter', None),
                                 getattr(router, 'pi', None))
             )
+        cleanup_failures = []
+
+        def attempt_cleanup(cleanup):
+            try:
+                cleanup()
+            except BaseException as error:
+                cleanup_failures.append(error)
+
         if router is not None:
-            router.close()
+            attempt_cleanup(router.close)
         # RealProviderAdapter already closes this gateway through the router.
         if gateway is not None and not router_closes_gateway:
-            gateway.close()
-        with self._worker_lock:
-            return self._stop_worker()
+            attempt_cleanup(gateway.close)
+        try:
+            with self._worker_lock:
+                self._stop_worker()
+        except BaseException as error:
+            cleanup_failures.append(error)
+
+        if not cleanup_failures:
+            return None
+        if original_error is not None:
+            for cleanup_error in cleanup_failures:
+                original_error.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+            return None
+        primary = cleanup_failures[0]
+        for cleanup_error in cleanup_failures[1:]:
+            primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+        raise primary
 
     def _stop_worker(self):
         process = self._process

@@ -39,10 +39,11 @@ def service_config():
 
 
 class _Gateway:
-    def __init__(self):
+    def __init__(self, *, close_error=None):
         self.role_calls = []
         self.dm_calls = []
         self.closed = 0
+        self.close_error = close_error
 
     def role(self, request, attempt):
         self.role_calls.append((request, attempt))
@@ -54,6 +55,19 @@ class _Gateway:
 
     def close(self):
         self.closed += 1
+        if self.close_error is not None:
+            raise self.close_error
+
+
+class _FailingAdapter:
+    name = 'synthetic-failing-adapter'
+
+    def __init__(self):
+        self.closed = 0
+
+    def close(self):
+        self.closed += 1
+        raise RuntimeError('synthetic adapter close failure')
 
 
 class ProviderRoutingTests(unittest.TestCase):
@@ -192,6 +206,44 @@ class ProviderRoutingTests(unittest.TestCase):
         host._stop()
 
         self.assertEqual(gateway.closed, 1)
+
+    def test_stop_attempts_gateway_and_worker_after_adapter_close_failure(self):
+        gateway = _Gateway()
+        adapter = _FailingAdapter()
+        router = ProviderRouter('real', roles=adapter)
+        worker_stops = []
+        host = cast(Any, object.__new__(ActorHost))
+        host.real_gateway = gateway
+        host.provider_router = router
+        host._worker_lock = threading.RLock()
+        host._stop_worker = lambda: worker_stops.append('worker')
+
+        with self.assertRaisesRegex(RuntimeError, 'synthetic adapter close failure'):
+            host._stop()
+
+        self.assertEqual(adapter.closed, 1)
+        self.assertEqual(gateway.closed, 1)
+        self.assertEqual(worker_stops, ['worker'])
+
+    def test_stop_preserves_original_error_and_records_gateway_cleanup_failure(self):
+        gateway = _Gateway(close_error=RuntimeError('synthetic gateway close failure'))
+        worker_stops = []
+        host = cast(Any, object.__new__(ActorHost))
+        host.real_gateway = gateway
+        host._worker_lock = threading.RLock()
+        host._stop_worker = lambda: worker_stops.append('worker')
+
+        with self.assertRaisesRegex(ValueError, 'synthetic original failure') as caught:
+            try:
+                raise ValueError('synthetic original failure')
+            except ValueError:
+                host._stop()
+                raise
+
+        self.assertEqual(gateway.closed, 1)
+        self.assertEqual(worker_stops, ['worker'])
+        self.assertEqual(caught.exception.__notes__,
+                         ['Cleanup also failed: RuntimeError'])
 
 
 class CredentialAndSettingsTests(unittest.TestCase):
