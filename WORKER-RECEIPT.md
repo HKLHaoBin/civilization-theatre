@@ -11,7 +11,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r8-20261129`; implements only the two supplied provider-shutdown races; independent review remains not started
+- Current replacement fix stage: `i7-fix-r9-20261129`; implements only the supplied lifecycle dispatch race; independent review remains not started
 
 R8 replacement scope and implementation
 - Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
@@ -56,6 +56,14 @@ R9 permitted checks and exits
 - `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 36 fake/redacted Issue #7 contract tests passed.
 - `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py && node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs && git diff --check` — exit 0; 13 VM/fakeDOM settings tests passed.
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R9 delivery readback
+- Source/tests/docs commit: `cf74c87a5958be87af06c0524154a94198cc3d2d`; it contains only `app/actors.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md` for this R9 stage.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `cf74c87a5958be87af06c0524154a94198cc3d2d`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R9 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7262288624`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7262288624` — exit 0; exact R9 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `cf74c87a5958be87af06c0524154a94198cc3d2d`.
+- This receipt update is the documentation-only follow-up to the verified source delivery. The final remote head after this receipt update is read back separately and is bound only in the required R9 completion JSON; review remains `not-started` and no merge was performed.
 
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
