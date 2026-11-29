@@ -10,7 +10,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Fix/re-review stage: `i7-fix-r2-20261127`; three bounded maintainer findings only
+- Fix/re-review stage: `i7-fix-r3-20261129`; one bounded P2 finding closed
 
 Delivered files
 - ISSUE7-REAL-SERVICE.md
@@ -53,6 +53,13 @@ Resumed fix/re-review checks
 - `git diff --check` — exit 0.
 - This resumed stage made no credential, live/paid, network, model, browser, device, or database calls.
 
+R3 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 13 fake/redacted Issue #7 contract tests passed, including bound real-router/gateway teardown and no-double-close coverage.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `python3 -m py_compile app/actors.py app/redaction.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, live/paid, network, model, browser, device, or database calls.
+
 Additional bounded checks not used as Issue #7 acceptance
 - `python3 -m unittest -v app.tests.test_web_assets` — exit 1. The unchanged pre-existing observation HTML contract expected the literal `未接入`; the failure is outside this Issue #7 scope and no web observation asset was modified.
 - `python3 -m unittest -v app.tests.test_siwc992_backend` — exit 1 with 2770 synthetic SIWC boundary failures. This was not used for Issue #7 acceptance; the SIWC implementation was not changed in this stage and the failure was not investigated because I1–I6 surfaces are excluded.
@@ -72,6 +79,14 @@ Fix/re-review delivery readback
 - `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0 at readback; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, remote head `9bf2a59e7c99b6ccc323366b366c9cf77be70efb` including the fix commit.
 - No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
 
+R3 fix/re-review delivery readback
+- Fix source/tests commit: `3d2bbe033a22322198ed522c3c05991b540b7df6`.
+- Stage receipt update is documentation-only; existing untracked worker-stage files remain uncommitted.
+- `git push -u origin issue/i7` — exit 0; source/tests and receipt delivery were pushed on the same branch.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; the r3 delivery note was posted and read back before completion.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL, base/head, OPEN state, and exact remote head were read back after delivery and are recorded in the r3 completion JSON.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
 Prior completion relay blocker (r1)
 - `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.
 - The required fallback path `D:/Dev/src/civilization-theatre-workers/i7/.worker-stage-i7.json` remains absent.
@@ -82,6 +97,11 @@ Completion relay stage (r2)
 - Stage: `i7-fix-r2-20261127`.
 - Child session: `local-96a4a081b9c30128ab99a0dab331ff21e1044357257d2078e9edadb1d6380c60`.
 - The r2 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
+
+Completion relay stage (r3)
+- Stage: `i7-fix-r3-20261129`.
+- Child session: `local-784c68ba065b228a1e11c19b21a39d722277a9c78a10764ad5817b46ece5f020`.
+- The r3 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
 
 Blockers and unverified layers
 - Real Credential Manager behavior and authorized credential access remain unverified.
