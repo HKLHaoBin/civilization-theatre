@@ -1,10 +1,14 @@
 """Focused Issue #2 cold-import and bounded-account contracts."""
+from contextlib import closing
+import copy
 import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from app.coordinator_scheduler import _LifecycleLiveLedger, _LifecycleLiveLimit
 from app.scenario import ScenarioError, canonical_source_bytes, load_scenario, source_digest, validate_scenario
@@ -99,6 +103,124 @@ class I2ColdImportTests(unittest.TestCase):
         expected = json.dumps(self.pack, ensure_ascii=False, sort_keys=True,
                               separators=(',', ':'), allow_nan=False).encode('utf-8')
         self.assertEqual(first['scenario_sha256'], hashlib.sha256(expected).hexdigest())
+
+    def test_mutation_post_guard_uses_immutable_genesis_for_all_frozen_rule_families(self):
+        cases = (
+            ('pathology', ROOT / 'data/scenarios/iron-4.json',
+             lambda state: state['pathology'].__setitem__('open_contacts', 21),
+             'FROZEN_PATHOLOGY'),
+            ('economy', ROOT / 'data/scenarios/staged-projects-v1-iron-4.json',
+             lambda state: state['_config']['economy']['units'].__setitem__('iron', 'tampered'),
+             'FROZEN_ECONOMY'),
+            ('p04', ROOT / 'data/scenarios/event-wakeup-v1-iron-4.json',
+             lambda state: state['_config']['event_wakeup'].__setitem__('temporary_steps', 2),
+             'FROZEN_EVENT_WAKEUP'),
+            ('military', ROOT / 'data/scenarios/military-v1-iron-4.json',
+             lambda state: state['_config']['military'].__setitem__('grain_per_soldier_day', 2),
+             'FROZEN_MILITARY'),
+        )
+        for label, scenario_path, tamper, code in cases:
+            with self.subTest(rule=label):
+                db_path = self.base / f'frozen-{label}.sqlite'
+                world = WorldStore(db_path, scenario_path=scenario_path)
+                world.initialize()
+                before = db_path.read_bytes()
+                with self.assertRaises(WorldError) as error:
+                    world._mutate(lambda state, db, tamper=tamper: tamper(state))
+                self.assertEqual(error.exception.code, code)
+                self.assertEqual(db_path.read_bytes(), before)
+
+    def test_split_top_field_precharges_many_member_projection_before_ledger_bypass(self):
+        from app import coordinator_scheduler as scheduler
+        from app import world as world_module
+        raw = '{"_geography":{}' + ''.join(f',"member-{i}":0' for i in range(60000)) + '}'
+        self.assertLess(len(raw.encode('utf-8')), 1024 * 1024)
+        owner = None
+        with self.assertRaises(_LifecycleLiveLimit):
+            with scheduler._lifecycle_operation_scope() as owner:
+                world_module._lc_split_top_field(raw, '_geography')
+        assert owner is not None
+        self.assertTrue(owner.failed)
+        self.assertTrue(owner.memory.failed)
+        debt = owner.memory.live
+        with self.assertRaises(_LifecycleLiveLimit):
+            owner.memory.hold(1, 'i2-split-after-poison')
+        self.assertEqual(owner.memory.live, debt)
+
+    def test_source_validation_is_strict_before_digest_and_lone_cr_is_source_drift(self):
+        duplicate = '{"regions":' + json.dumps(self.geo['regions'], ensure_ascii=False,
+                                                  separators=(',', ':')) + ',' + json.dumps(
+                                                      self.geo, ensure_ascii=False,
+                                                      separators=(',', ':'))[1:]
+        nonfinite_geo = copy.deepcopy(self.geo)
+        nonfinite_geo['regions'][0]['neighbors'][0]['source_length'] = float('nan')
+        nonfinite = json.dumps(nonfinite_geo, ensure_ascii=False, separators=(',', ':'), allow_nan=True)
+        surrogate_geo = copy.deepcopy(self.geo)
+        surrogate_geo['regions'][0]['i2_surrogate'] = '\ud800'
+        surrogate = json.dumps(surrogate_geo, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
+        lone_cr = (ROOT / 'data/geography.json').read_bytes() + b'\r'
+        cases = (
+            ('duplicate', duplicate.encode('utf-8')),
+            ('nonfinite', nonfinite.encode('utf-8')),
+            ('surrogate', surrogate.encode('utf-8')),
+            ('lone-cr', lone_cr),
+        )
+        for label, raw in cases:
+            with self.subTest(source=label):
+                data = self.base / f'source-{label}'
+                data.mkdir()
+                (data / 'geography.json').write_bytes(raw)
+                config = copy.deepcopy(self.pack)
+                config['geography_sha256'] = '0' * 64
+                scenario = self.base / f'source-{label}.json'
+                scenario.write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
+                world = WorldStore(self.base / f'source-{label}.sqlite', scenario_path=scenario)
+                with patch('app.world.DATA', data), self.assertRaises(WorldError) as error:
+                    world.initialize()
+                self.assertEqual(error.exception.code, 'SOURCE_DRIFT')
+
+    def test_restore_rejects_self_consistent_duplicate_nonfinite_and_surrogate_geography(self):
+        scenario_path = ROOT / 'data/scenarios/military-v1-iron-4.json'
+        source = self.base / 'military-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+        with closing(sqlite3.connect(source)) as db:
+            original = db.execute("SELECT value FROM world_constants WHERE key='geography'").fetchone()[0]
+        regions = json.loads(original)
+        canonical_regions = json.dumps(regions, ensure_ascii=False, separators=(',', ':'))
+        duplicate = ('{"place-0":' + json.dumps(regions['place-0'], ensure_ascii=False,
+                                                   separators=(',', ':')) + ',' + canonical_regions[1:])
+        nonfinite_regions = copy.deepcopy(regions)
+        nonfinite_regions['place-0']['neighbors'][0]['source_length'] = float('nan')
+        nonfinite = json.dumps(nonfinite_regions, ensure_ascii=False, separators=(',', ':'), allow_nan=True)
+        surrogate_regions = copy.deepcopy(regions)
+        surrogate_regions['place-0']['i2_surrogate'] = '\ud800'
+        surrogate = json.dumps(surrogate_regions, ensure_ascii=True, separators=(',', ':'), allow_nan=False)
+        for label, raw in (('duplicate', duplicate), ('nonfinite', nonfinite), ('surrogate', surrogate)):
+            with self.subTest(geography=label):
+                target = self.base / f'military-{label}.sqlite'
+                shutil.copyfile(source, target)
+                with closing(sqlite3.connect(target)) as db:
+                    db.execute('DROP TRIGGER constants_no_update')
+                    db.execute('UPDATE world_constants SET value=?,sha256=? WHERE key=?',
+                               (raw, hashlib.sha256(raw.encode('utf-8')).hexdigest(), 'geography'))
+                    db.commit()
+                with self.assertRaises(WorldError) as error:
+                    WorldStore(target, scenario_path=scenario_path).initialize()
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+
+    def test_cold_json_recursion_is_invalid_snapshot(self):
+        path = self.base / 'recursive.sqlite'
+        raw = '[' * 1200 + '0' + ']' * 1200
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(
+                'CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL);'
+                'CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT);'
+            )
+            db.execute('INSERT INTO snapshots VALUES(1,?)', (raw,))
+            db.commit()
+        with self.assertRaises(WorldError) as error:
+            WorldStore(path).initialize()
+        self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
 
 
 if __name__ == '__main__':

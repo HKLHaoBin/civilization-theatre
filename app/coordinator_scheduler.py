@@ -1824,12 +1824,13 @@ def _p04_current_projection_owned(read, state):
 
 
 def _p04_current_projection(read, state):
-    from .world import _lc_value_memory
+    from .world import _lc_geo1133_direct_input, _lc_value_memory
     memory = _lc_value_memory(read)
     if memory is None:
         return _p04_current_projection_legacy(read, state)
-    return _lifecycle_value_invoke(_p04_current_projection_owned, (read, state),
-        memory=memory, inputs=(state,), direct_factor=2)
+    dynamic = _lc_geo1133_direct_input(state)
+    return _lifecycle_value_invoke(_p04_current_projection_owned, (read, dynamic),
+        memory=memory, inputs=(dynamic,), direct_factor=2)
 
 
 def _lc_cold1136_p04_rows(db, sql, params, *, table, first):
@@ -4614,16 +4615,21 @@ class _LifecycleJSONScan:
     def string(self):
         self.offset += 1
         points = 0
+        pending_high = False
         while self.offset < self.length:
             char = self.raw[self.offset]
             self.offset += 1
             if char == '"':
+                if pending_high:
+                    raise ValueError('unpaired lifecycle JSON Unicode surrogate')
                 self.charge += 80 + 4 * points
                 self.wire += 2 + 6 * points
                 self.nodes += 1
                 return
             if ord(char) < 32:
                 raise ValueError('control character in lifecycle JSON')
+            if 0xD800 <= ord(char) <= 0xDFFF:
+                raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
             if char == '\\':
                 if self.offset == self.length:
                     raise ValueError('unterminated lifecycle JSON escape')
@@ -4631,10 +4637,20 @@ class _LifecycleJSONScan:
                 self.offset += 1
                 if char == 'u':
                     point = self.hex4()
-                    # Surrogates are accepted by stdlib's string parser.
-                    # Canonical UTF8 validation happens after all parser hooks.
+                    if 0xD800 <= point <= 0xDBFF:
+                        if pending_high:
+                            raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+                        pending_high = True
+                    elif 0xDC00 <= point <= 0xDFFF:
+                        if not pending_high:
+                            raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+                        pending_high = False
+                    elif pending_high:
+                        raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
                 elif char not in '"\\/bfnrt':
                     raise ValueError('invalid lifecycle JSON escape')
+                elif pending_high:
+                    raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
             points += 1
         raise ValueError('unterminated lifecycle JSON string')
 

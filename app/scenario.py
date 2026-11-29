@@ -49,8 +49,10 @@ def source_digest(raw):
     return hashlib.sha256(canonical_source_bytes(raw)).hexdigest()
 
 
-def load_scenario(path):
-    """Reject invalid JSON, duplicate keys and unreadable files at the boundary."""
+def _strict_json_loads(raw):
+    """Decode JSON without duplicate, non-finite, or surrogate values."""
+    if type(raw) not in (str, bytes, bytearray):
+        raise TypeError('JSON text or bytes required')
     def pairs(items):
         result = {}
         for key, value in items:
@@ -60,10 +62,15 @@ def load_scenario(path):
         return result
     def constant(value):
         raise ValueError('non-finite JSON number')
+    value = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+    canonical(value)
+    return value
+
+
+def load_scenario(path):
+    """Reject invalid JSON, duplicate keys and unreadable files at the boundary."""
     try:
-        config = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=pairs, parse_constant=constant)
-        canonical(config)  # Overflow exponents also decode to non-finite floats, including nested values.
-        return config
+        return _strict_json_loads(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeError, ValueError, RecursionError):
         raise ScenarioError('INVALID_SCENARIO', '场景文件不可读或不是严格JSON') from None
 
