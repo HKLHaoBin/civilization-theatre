@@ -1070,7 +1070,8 @@ class ActorHost:
                 with self._with_entry_pipeline():
                     captured_root.check()
                     entry.check()
-                    gateway, adjudicator = (self.real_gateway, self.adjudicator)
+                    _, gateway, gateway_generation = self._provider_binding_snapshot()
+                    adjudicator = self.adjudicator
                     if gateway is None or adjudicator is None or adjudicator.world is not world:
                         raise WorldError('ADJUDICATION_UNSUPPORTED', '继任须原独立真实DM配置')
                     service_version = gateway.version()
@@ -1092,7 +1093,9 @@ class ActorHost:
                             request_sha256 = prepared['request_sha256']
                             try:
                                 io.check()
-                                carrier = gateway.dm(request, io, service_version)
+                                carrier = self._dispatch_real_gateway(
+                                    gateway, gateway_generation, 'dm', request, io,
+                                    service_version)
                                 with self._with_entry_pipeline():
                                     io.check()
                                     if self.real_gateway is not gateway or self.adjudicator is not adjudicator:

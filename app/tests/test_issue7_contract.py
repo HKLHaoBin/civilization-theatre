@@ -13,9 +13,13 @@ import threading
 from types import SimpleNamespace
 from typing import Any, cast
 import unittest
+from unittest.mock import patch
 
+from app import coordinator_scheduler as scheduler
 from app.actors import ActorHost
-from app.actor_execution import ActorRunError, Attempt, ExecutionPolicy
+from app.actor_execution import (ActorRunError, Attempt, ExecutionPolicy,
+                                 LifecycleCallBudget, PreparationBudget)
+from app.coordinator_execution import CoordinatorAttempt, CoordinatorPermit
 from app.credential_adapter import InMemoryCredentialAdapter
 from app.provider_adapter import (PiProviderAdapter, ProviderRouter,
                                    RealProviderAdapter)
@@ -127,6 +131,83 @@ class _AttemptProbe:
 
     def cancel(self, error):
         self.cancelled.append(error)
+
+
+class _LifecycleGateway:
+    def __init__(self):
+        self.dm_calls = []
+        self.retired_dm_calls = []
+        self.close_calls = 0
+        self.retired = threading.Event()
+
+    def version(self):
+        return 'a' * 64
+
+    def dm(self, payload, attempt, expected_version):
+        call = (payload, attempt, expected_version)
+        self.dm_calls.append(call)
+        if self.retired.is_set():
+            self.retired_dm_calls.append(call)
+        return {'response_raw': 'synthetic-raw', 'response': 'synthetic-response'}
+
+    def close(self):
+        self.close_calls += 1
+        self.retired.set()
+
+
+class _LifecycleWorld:
+    def __init__(self, root: Any, parent: Any):
+        self.root = root
+        self.parent = parent
+        self.current_entry = parent
+
+    def _scoped_coordinator_attempt(self):
+        return self.root
+
+    def _scoped_entry_budget(self):
+        return self.current_entry
+
+    def _scoped_attempt(self):
+        return None
+
+    def _scoped_coordinator(self):
+        return self.root.permit
+
+    def snapshot(self):
+        return {'status': 'running'}
+
+    def pending_lifecycle_jobs(self):
+        return ['synthetic-job']
+
+    @contextmanager
+    def _entry_budget(self, entry):
+        previous = self.current_entry
+        self.current_entry = entry
+        try:
+            yield
+        finally:
+            self.current_entry = previous
+
+
+class _LifecycleAdjudicator:
+    def __init__(self, world, prepared):
+        self.world = world
+        self.prepared = prepared
+
+    def prepare_lifecycle(self, job_id, service_version):
+        self.prepared.set()
+        return {
+            'status': 'pending',
+            'request': {'job_id': job_id},
+            'request_sha256': 'b' * 64,
+        }
+
+    def preview_lifecycle(self, job_id, request_sha256, response_raw, response):
+        return {'status': 'completed', 'result': {'decision_sha256': 'c' * 64}}
+
+    def commit_lifecycle(self, job_id, request_sha256, response_raw, response,
+                         *, decision_sha256):
+        return {'job_id': job_id, 'decision_sha256': decision_sha256}
 
 
 def _bare_close_host(*, router=None, gateway=None, attempt=None):
@@ -415,6 +496,87 @@ class ProviderRoutingTests(unittest.TestCase):
                 self.assertEqual(gateway.dm_calls, [])
                 self.assertEqual(gateway.closed, 1)
                 self.assertTrue(host._closed)
+
+    def test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch(self):
+        prepared = threading.Event()
+        dispatch_gate = threading.Event()
+        release = threading.Event()
+        gateway = _LifecycleGateway()
+        policy = ExecutionPolicy()
+        permit = CoordinatorPermit('synthetic-world', 'synthetic-owner', 1)
+        world = _LifecycleWorld(None, None)
+        adjudicator = _LifecycleAdjudicator(world, prepared)
+
+        host = _bare_close_host(gateway=gateway)
+        host.world = world
+        host._authority = world
+        host._storage = SimpleNamespace(host=host, world=world)
+        host._bound_world_id = permit.world_id
+        host.execution_policy = policy
+        host.adjudicator = adjudicator
+
+        original_check = LifecycleCallBudget.check
+
+        def gated_check(budget):
+            original_check(budget)
+            if prepared.is_set() and not dispatch_gate.is_set():
+                dispatch_gate.set()
+                if not release.wait(3):
+                    raise AssertionError('synthetic lifecycle dispatch gate timed out')
+
+        @contextmanager
+        def empty_scope(*args, **kwargs):
+            yield
+
+        resolve_errors = []
+        close_errors = []
+
+        def resolve():
+            root = CoordinatorAttempt(world, permit, policy)
+            parent = PreparationBudget(policy, host._closing, (root,))
+            world.root = root
+            world.parent = parent
+            world.current_entry = parent
+            try:
+                host.resolve_lifecycle_jobs(root)
+            except BaseException as error:
+                resolve_errors.append(error)
+
+        def close():
+            try:
+                host.close()
+            except BaseException as error:
+                close_errors.append(error)
+
+        resolve_thread = threading.Thread(target=resolve)
+        close_thread = None
+        with patch.object(scheduler, 'source_lock', empty_scope), \
+                patch.object(scheduler, 'lifecycle_scope', empty_scope), \
+                patch.object(LifecycleCallBudget, 'check', gated_check):
+            resolve_thread.start()
+            try:
+                self.assertTrue(dispatch_gate.wait(3), repr(resolve_errors))
+                close_thread = threading.Thread(target=close)
+                close_thread.start()
+                self.assertTrue(gateway.retired.wait(3))
+            finally:
+                release.set()
+                resolve_thread.join(3)
+                if close_thread is not None:
+                    close_thread.join(3)
+
+        self.assertFalse(resolve_thread.is_alive())
+        self.assertIsNotNone(close_thread)
+        assert close_thread is not None
+        self.assertFalse(close_thread.is_alive())
+        self.assertEqual(close_errors, [])
+        self.assertEqual(len(resolve_errors), 1)
+        self.assertIsInstance(resolve_errors[0], ActorRunError)
+        self.assertEqual(resolve_errors[0].code, 'ACTOR_EXECUTION_CANCELLED')
+        self.assertEqual(gateway.dm_calls, [])
+        self.assertEqual(gateway.retired_dm_calls, [])
+        self.assertTrue(host._closed)
+        self.assertFalse(host.cleanup_pending)
 
     def test_blocked_provider_call_does_not_hold_router_retirement_or_shutdown(self):
         adapter = _BlockingAdapter()

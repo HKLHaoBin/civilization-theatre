@@ -41,6 +41,22 @@ R8 source delivery readback
 - `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `cd0aacaae44c6e197ec038debc3257a86aa4580b`.
 - A final documentation-only receipt commit follows this readback; review remains `not-started`; no merge, CI, release, device, real provider, account, or billing acceptance was run or claimed.
 
+R9 constrained fix scope and implementation
+- Stage: `i7-fix-r9-20261129`; child session: `local-533039e6ef61e3bf6c238574d7d403658fedbc70bdb783bf9cda859493110878`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `023e3e842ca2b7db6a1f42fb83add0b157fb657c`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No main merge/rebase or other worktree change was performed.
+- The lifecycle path now captures the direct gateway's provider generation through the existing ownership snapshot and dispatches DM through `_dispatch_real_gateway()`. The same worker-lock generation/owner check now runs immediately before `gateway.dm()`, so close/retirement rejects a stale lifecycle dispatch before it reaches the retired gateway.
+- Added a fake/redacted lifecycle-close race that pauses after the lifecycle IO check, retires/closes the gateway, resumes dispatch, and proves no DM call reaches the retired gateway while host close completes with existing cleanup state.
+- Intended source/tests/docs: `app/actors.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R9 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch` — exit 0; focused lifecycle-close regression passed.
+- The focused lifecycle-close regression repeated 25 times with exit 0 on every repetition.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 36 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py && node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs && git diff --check` — exit 0; 13 VM/fakeDOM settings tests passed.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
 R7 replacement scope and implementation
 - Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
 - Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local `f5494957cc7cd2070a70b6d111d03b8a9ccc6fa0`; required current base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
