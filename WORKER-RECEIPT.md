@@ -20,6 +20,15 @@ R14 permitted checks and exits
 - `git diff --check` — exit 0.
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
+R14 delivery readback
+- Source/tests/receipt delivery commit: `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R14 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7266803143`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7266803143` — exit 0; exact R14 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- This final receipt follow-up is documentation-only after the verified source/tests push and PR delivery note. Its final receipt commit and remote head must be read back separately before the completion relay is written.
+- Review remains `not-started`; no self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
 Stage
 - Issue: #7 — Complete role/DM configuration and real-service seam
 - Worktree: D:/Dev/src/civilization-theatre-workers/i7
