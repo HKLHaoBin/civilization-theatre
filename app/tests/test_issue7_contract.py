@@ -1633,6 +1633,27 @@ class CredentialAndSettingsTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), encoded)
             self.assertEqual(journal.rows(), [event])
 
+    def test_usage_journal_rechecks_symlink_before_each_append(self):
+        first = dict(event='request_started', kind='roles',
+                     request_id='e' * 32, request_index=1,
+                     input_tokens=None, output_tokens=None, cost=None,
+                     billing_status='UNKNOWN')
+        second = dict(first, request_id='f' * 32)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'provider-usage.jsonl'
+            journal = UsageJournal(path)
+            self.assertTrue(journal.append(first)['written'])
+
+            target = Path(directory) / 'synthetic-target.jsonl'
+            target.write_bytes(b'SYNTHETIC_TARGET_SENTINEL\n')
+            path.unlink()
+            path.symlink_to(target)
+
+            with self.assertRaisesRegex(UsageJournalError, 'INVALID_USAGE_FILE'):
+                journal.append(second)
+            self.assertTrue(path.is_symlink())
+            self.assertEqual(target.read_bytes(), b'SYNTHETIC_TARGET_SENTINEL\n')
+
 class RedactionAndPauseContractTests(unittest.TestCase):
     def test_secret_values_and_untrusted_error_codes_are_redacted(self):
         payload = {'secret': SYNTHETIC_SECRET,

@@ -93,6 +93,8 @@ class UsageJournal:
             raise UsageJournalError('INVALID_USAGE_EVENT')
         with self.lock:
             self._load()
+            if self.path.is_symlink():
+                raise UsageJournalError('INVALID_USAGE_FILE')
             previous = self._events.get(key)
             if previous is not None:
                 if previous != event:
@@ -102,6 +104,8 @@ class UsageJournal:
             if current_size + len(encoded) > self.max_bytes:
                 raise UsageJournalError('USAGE_FILE_LIMIT')
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            if self.path.is_symlink():
+                raise UsageJournalError('INVALID_USAGE_FILE')
             try:
                 with self.path.open('ab') as stream:
                     stream.write(encoded)

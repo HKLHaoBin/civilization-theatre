@@ -11,7 +11,28 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r12-20261129`; verifies the R12 lease-admission route-retirement fix; independent review remains not started
+- Current replacement fix stage: `i7-fix-r13-20261129`; verifies the R13 UsageJournal per-write symlink guard; independent review remains not started
+
+R13 constrained fix scope and implementation
+- Stage: `i7-fix-r13-20261129`; child session: `local-43330a19b0a599999b51dc74f8aa3d0241a754aae040ab943219fffd855bd28a`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `35748ec9658193e06cc66ee9c887f1e3299f2e40`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor and remains the PR base.
+- Preserved the existing linked worktree, all prior I7/I3 source, and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, rebase, or unrelated deletion was performed.
+- `UsageJournal.append()` now revalidates `provider-usage.jsonl` after `_load()` and again immediately before opening it. A path replaced by a symlink after the first append therefore fails closed with `INVALID_USAGE_FILE` even while `_loaded` is true, without changing bounded-write or existing error semantics.
+- Added the focused fake/redacted regression `test_usage_journal_rechecks_symlink_before_each_append`: it writes once, replaces the journal path with a symlink to a synthetic target, proves the second append fails closed, and verifies the target bytes are unchanged.
+- Intended source/tests/receipt files: `app/usage_accounting.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, model, browser, device, or CI call was made. GitHub transport is limited to the explicitly requested PR delivery.
+
+R13 permitted checks and exits
+- The focused symlink regression repeated 25 times — exit 0 on every repetition; 25 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 46 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 64 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/usage_accounting.py app/tests/test_issue7_contract.py app/actors.py app/provider_adapter.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R13 delivery readback
+- Delivery readback is pending the source/tests/receipt commit, requested branch push, PR update, and exact remote-head/PR readback.
 
 R11 constrained fix scope and implementation
 - Stage: `i7-fix-r11-20261129`; child session: `local-0eeee8ae748f92dd319fbb6037e15ffe9a3e08e918b241a84fe39f3f5bcd9276`.
