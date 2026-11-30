@@ -4,6 +4,7 @@ import json
 import re
 
 from .disease import pathology_digest, contact_mechanism_digest
+from .crisis import CrisisSchemaError, validate_crisis_episode
 
 
 class ScenarioError(ValueError):
@@ -449,4 +450,15 @@ def _validate_scenario(config, geography):
     if 'lifecycle' in config or (type(wakeup) is dict and wakeup.get('version') == LIFECYCLE_WAKEUP_VERSION):
         _require(config.get('schema_version') in (2, 3) and 'countries' in config, '生命周期仅允许显式国家新局')
         _validate_lifecycle(config.get('lifecycle'), config['countries'], wakeup)
+    if 'crisis_episode' in config:
+        _require(config.get('schema_version') in (2, 3) and 'countries' in config,
+                 '危机扩展仅允许显式国家新局')
+        _require(type(wakeup) is dict and wakeup.get('version') == LIFECYCLE_WAKEUP_VERSION
+                 and type(config.get('lifecycle')) is dict
+                 and config['lifecycle'].get('version') == LIFECYCLE_VERSION,
+                 '危机扩展必须与p04-v2及p09生命周期共同启用')
+        try:
+            validate_crisis_episode(config['crisis_episode'], config['countries'])
+        except CrisisSchemaError as error:
+            raise ScenarioError('INVALID_CRISIS_EPISODE', str(error)) from None
     return config

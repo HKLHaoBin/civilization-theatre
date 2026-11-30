@@ -1,9 +1,10 @@
 """I3 heartbeat and horizon-reopen contracts; local SQLite only."""
-from pathlib import Path
-from unittest import TestCase
+import hashlib
 import json
 import tempfile
 import threading
+from pathlib import Path
+from unittest import TestCase
 
 from app.actor_execution import ActorRunError, Attempt, ExecutionPolicy, storage_retry
 from app.coordinator_execution import CoordinatorAttempt, CoordinatorPermit
@@ -110,6 +111,8 @@ class Issue3HeartbeatReopenTests(TestCase):
                        ['place-3', 'place-65'], ['place-37', 'place-80']],
             )
             scenario = root / 'scenario.json'
+            legacy['geography_sha256'] = hashlib.sha256(
+                (Path(__file__).parents[1] / 'data/geography.json').read_bytes()).hexdigest()
             scenario.write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
             path = root / 'world.sqlite'
             world = WorldStore(path, scenario_path=scenario)

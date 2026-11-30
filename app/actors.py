@@ -1336,6 +1336,13 @@ class ActorHost:
             for message in view['messages']:
                 key = 'message:' + message['id']
                 if key not in seen:
+                    if message.get('crisis_message_id'):
+                        if (message.get('crisis_response_deliverable') is True
+                                and 'crisis-response:' + message['id'] not in seen):
+                            return {'action':'crisis_respond', 'message_id':message['crisis_message_id'],
+                                    'outcome':'accepted', 'text':'已独立评估该危机消息；回应原文仅属于本人私有会话。'}, \
+                                   seen + ['crisis-response:' + message['id'], key]
+                        continue
                     if finance:
                         return {'action':'command','to':finance['id'],
                                 'text':'收到报告，请独立决定回应，核账后酌情赈粮；不得凭空增粮。原报告：' + message['text']}, seen + [key]
@@ -1347,6 +1354,15 @@ class ActorHost:
                 if key in seen:
                     continue
                 command_id = message.get('command_id')
+                if message.get('crisis_message_id'):
+                    if (message.get('crisis_response_deliverable') is True
+                            and 'crisis-response:' + message['id'] not in seen):
+                        card = ' '.join(str(v) for v in view['person'].get('card', {}).values())
+                        outcome = 'refused' if any(word in card for word in ('拒绝', '抗命', '不服从')) else 'accepted'
+                        return {'action':'crisis_respond', 'message_id':message['crisis_message_id'],
+                                'outcome':outcome, 'text':'已独立评估该危机消息；回应原文仅属于本人私有会话。'}, \
+                               seen + ['crisis-response:' + message['id'], key]
+                    continue
                 if command_id and 'respond:' + message['id'] not in seen:
                     card = ' '.join(str(v) for v in view['person'].get('card', {}).values())
                     accept = not any(word in card for word in ('拒绝', '抗命', '不服从'))
