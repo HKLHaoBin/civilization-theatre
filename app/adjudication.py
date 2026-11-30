@@ -27,11 +27,16 @@ def _safe_provider_failure_code(_error):
 
 
 _CRISIS_TRACE_ACTIONS = frozenset(('crisis_message', 'crisis_command', 'crisis_respond'))
+_CRISIS_REROUTED_TRACE_ACTIONS = frozenset(('send', 'command'))
 
 
-def _public_trace_effect(effect):
+def _public_trace_effect(effect, *, crisis_optin=False):
     """Keep crisis action metadata public without exposing its private text."""
-    if type(effect) is not dict or effect.get('action') not in _CRISIS_TRACE_ACTIONS:
+    if type(effect) is not dict:
+        return effect
+    action = effect.get('action')
+    if action not in _CRISIS_TRACE_ACTIONS and not (
+            crisis_optin and action in _CRISIS_REROUTED_TRACE_ACTIONS):
         return effect
     public = dict(effect)
     if 'text' in public:
@@ -39,8 +44,8 @@ def _public_trace_effect(effect):
     return public
 
 
-def _public_trace_effects(effects):
-    return [_public_trace_effect(effect) for effect in effects]
+def _public_trace_effects(effects, *, crisis_optin=False):
+    return [_public_trace_effect(effect, crisis_optin=crisis_optin) for effect in effects]
 
 
 class Adjudicator:
@@ -79,6 +84,7 @@ class Adjudicator:
                 raise WorldError('UNKNOWN_SNAPSHOT', '不存在该提交序号')
             state = json.loads(row[0])
             revision = state['revision']
+            crisis_optin = _crisis_optin(state)
             result = dict(world_id=state['world_id'], revision=revision, proposals=[])
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not {'dm_timeline','dm_proposals','dm_decisions','intents'} <= tables:
@@ -98,11 +104,13 @@ class Adjudicator:
                     proposal['decisions'].append(dict(version=version, recorded_revision=visible,
                         base_revision=decision['base_revision'], ruling=decision['ruling'],
                         reason=decision['reason'], goal=decision['goal'], costs=decision['costs'],
-                        benefits=decision['benefits'], effects=_public_trace_effects(decision['effects']),
+                        benefits=decision['benefits'], effects=_public_trace_effects(
+                            decision['effects'], crisis_optin=crisis_optin),
                         status=status))
                 if committed_version is not None:
                     committed = dict(decision_version=committed_version, revision=anchor[1], time=receipt['time'],
-                                     effects=_public_trace_effects(receipt['effect']['effects']),
+                                     effects=_public_trace_effects(
+                                         receipt['effect']['effects'], crisis_optin=crisis_optin),
                                      resource_changes=[], tasks=[])
                     pair = {r[0]:json.loads(r[1]) for r in db.execute('SELECT seq,state FROM snapshots WHERE seq IN (?,?)', (anchor[1]-1,anchor[1]))}
                     before, after = pair.get(anchor[1]-1), pair.get(anchor[1])

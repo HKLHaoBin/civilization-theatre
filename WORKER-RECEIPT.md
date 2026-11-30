@@ -407,3 +407,41 @@ External delivery
 - The receipt-only follow-up commit carrying this final delivery record is pushed separately; its final remote head is read back before the relay JSON is written.
 
 The required stage JSON is written only after the final remote head, PR URL, and mergeability are independently read back; no receipt value is inferred.
+
+Issue #6 post-integration privacy fix/re-review stage — R6
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i6
+- Branch: issue/i6
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/15
+- Stage: i6-fix-r6-20261129
+- Child session: local-7da211a8e0d9ae485de00bdf595b9dec06a4107005f02c5b2ae9dc955ac3166d
+- Candidate head before this fix: 7dcc001d3ce9ce85fa61ebf4c71918380f0c1710
+- Integrated base preserved: b58a15ec1c0f74d0fc8ae07871e48d49b71f2774
+- Independent finding: C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-review-findings-r6.md
+
+Finding and constrained fix
+- The remaining finding was that opt-in crisis rerouting sent ordinary `send` and `command` effects through crisis transport while `_public_trace_effect` left their raw `text` in public causality.
+- `_public_trace_effect` now accepts the snapshot's crisis opt-in state and redacts rerouted `send` and `command` text to the existing stable `text_sha256` metadata. Explicit crisis actions retain the existing redaction, and legacy non-opt-in `send`/`command` trace behavior remains unchanged.
+- `Adjudicator.trace()` now applies that opt-in-aware projection to both recorded decisions and committed effects. `Coordinator.snapshot()` continues to expose only the adjudicator trace, so its public causality snapshot receives the same redaction.
+- Added `app/tests/test_i6_fix_r6.py` with fake trace rows covering both rerouted actions, stable digests, raw-text absence from `Adjudicator.trace()`, and raw-text absence from the Coordinator public snapshot.
+- Preserved the merged I5 cross-chain implementation and tests, the I3 heartbeat/reopen and ProductSession/CLI contracts, and all prior I6 crisis contracts.
+
+Validation commands and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_i6_fix_r6` — exit 0; 1 test passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_i6_fix_r6 app.tests.test_issue3_heartbeat_reopen app.tests.test_issue5_i3_compatibility app.tests.test_issue5_cross_chain_v1` — exit 0; 36 tests passed in 48.778 seconds.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m py_compile app/adjudication.py app/world.py app/crisis.py app/server.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_i6_fix_r6.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_issue5_i3_compatibility.py app/tests/test_issue5_cross_chain_v1.py app/material_chain.py app/coordinator_scheduler.py` — exit 0.
+- `git diff --check` — exit 0.
+
+Intended files in the R6 source/test/receipt delivery
+- app/adjudication.py
+- app/tests/test_i6_fix_r6.py
+- WORKER-RECEIPT.md
+
+Unverified layers and blockers
+- No independent review or self-review was performed; review status remains not-started.
+- No merge, CI, browser, device, VM, release, native rebuild, model, paid, credential, live provider, or external database acceptance was run or claimed.
+- Existing baseline blockers recorded in the preserved I1/I3/I5/I6 receipt history remain unchanged.
+
+External delivery
+- Pending the source/test/receipt commit, push, PR #15 update, and exact remote/PR readback. The required stage JSON remains absent until those values are independently verified.
