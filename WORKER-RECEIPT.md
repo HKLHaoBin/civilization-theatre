@@ -1170,3 +1170,11 @@ Unverified layers and blockers
 - Independent final review remains not-started; this worker did not self-review or merge PR #16.
 - No CI, native rebuild, VM, browser, device, release, model, paid, credential, live-service, external database, or destructive operation was run or claimed.
 - The merge commit and final remote head are recorded only after commit, push, PR readback, and exact-head verification.
+
+External delivery readback
+- Integration merge commit: `fbcd6200419d13a168fbb36f912c4d1e203a508d`, with parents `39c81fd34d0083d30453c6720aea39589ff743b7` and `47b8ee987a2fc788ab244c877631e4e718e9869c`.
+- `git push origin issue/i2` — exit 0; remote advanced `39c81fd..fbcd620`.
+- `git ls-remote origin refs/heads/issue/i2` — returned `fbcd6200419d13a168fbb36f912c4d1e203a508d`.
+- `gh pr view 16 -R HKLHaoBin/civilization-theatre` readback — PR 16 open, base `main` at `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` at `fbcd6200419d13a168fbb36f912c4d1e203a508d`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`.
+- The branch push updated PR #16 automatically; no body or comment change was needed.
+- No merge or self-review was performed. The receipt-only readback commit is pushed separately before the required stage JSON is written.
