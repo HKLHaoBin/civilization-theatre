@@ -263,7 +263,10 @@ R7 local validation
 
 R7 external delivery
 
-- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
-  after the authorized push and PR readback; no unverified SHA is written here.
-- Required delivery is limited to the requested `issue/i2` push and PR #16
-  update; no CI or other live service operation is authorized.
+- Source/test/receipt commit pushed: `1c4b221e9b82320e4e6428d04375aea3cd1468f9`.
+- Remote `issue/i2` read back at that exact head after the authorized push.
+- PR #16 remains OPEN at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+  with required base `d982ac578113fc9bb74dbdd6422db5831068d5a2`.
+- A receipt-only follow-up is required to carry this post-push readback into
+  the committed audit history; its final remote head is written to the relay
+  JSON only after that push and readback.
