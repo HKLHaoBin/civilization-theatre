@@ -1,5 +1,5 @@
 """Focused Issue #2 cold-import and bounded-account contracts."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 import copy
 import hashlib
 import json
@@ -63,6 +63,46 @@ class I2ColdImportTests(unittest.TestCase):
         with self.assertRaises(WorldError) as error:
             WorldStore(path).initialize()
         self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+
+    def test_empty_snapshots_table_is_invalid_at_live_and_cold_boundaries(self):
+        for with_intents in (False, True):
+            for boundary in ('live', 'cold'):
+                with self.subTest(with_intents=with_intents, boundary=boundary):
+                    path = self.base / f'empty-snapshots-{with_intents}-{boundary}.sqlite'
+                    with closing(sqlite3.connect(path)) as db:
+                        db.execute('CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL)')
+                        if with_intents:
+                            db.execute('CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT)')
+                        db.commit()
+                    before = path.read_bytes()
+                    world = WorldStore(path)
+                    with self.assertRaises(WorldError) as error:
+                        if boundary == 'live':
+                            world._mutate(lambda state, db: None)
+                        else:
+                            world.initialize()
+                    self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                    self.assertNotIsInstance(error.exception, (TypeError, sqlite3.OperationalError))
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_empty_snapshots_created_before_cold_writer_are_invalid(self):
+        from app import world as world_module
+        original_writer = world_module._lc_cold1136_writer
+
+        @contextmanager
+        def created_before_writer(world, entry):
+            with original_writer(world, entry) as db:
+                db.execute('CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL)')
+                db.execute('CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT)')
+                yield db
+
+        path = self.base / 'concurrent-empty-snapshots.sqlite'
+        with patch('app.world._lc_cold1136_writer', created_before_writer):
+            with self.assertRaises(WorldError) as error:
+                WorldStore(path).initialize()
+        self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM snapshots').fetchone()[0], 0)
 
     def test_mutation_rollback_leaves_durable_state_untouched(self):
         path = self.base / 'rollback.sqlite'
@@ -177,13 +217,17 @@ class I2ColdImportTests(unittest.TestCase):
         self.assertNotIn('pathology_sha256', restored)
         self.assertEqual(WorldStore(path).snapshot(1), restored)
 
-    def test_pathology_tampering_against_first_snapshot_keeps_frozen_domain_error(self):
+    def test_pathology_tampering_against_first_snapshot_keeps_stable_domain_errors(self):
         scenario_path = ROOT / 'data/scenarios/iron-4.json'
         cases = (
-            ('legacy-false-marker', lambda state: state.__setitem__('pathology_frozen_at', False)),
-            ('missing-digest', lambda state: state.pop('pathology_sha256')),
+            ('legacy-false-marker', lambda state: state.__setitem__('pathology_frozen_at', False),
+             'FROZEN_PATHOLOGY'),
+            ('modern-missing-digest', lambda state: state.pop('pathology_sha256'),
+             'INVALID_SNAPSHOT'),
+            ('modern-wrong-digest', lambda state: state.__setitem__('pathology_sha256', '0' * 64),
+             'FROZEN_PATHOLOGY'),
         )
-        for label, tamper in cases:
+        for label, tamper, expected in cases:
             with self.subTest(tamper=label):
                 path = self.base / f'pathology-order-{label}.sqlite'
                 world = WorldStore(path, scenario_path=scenario_path)
@@ -202,9 +246,33 @@ class I2ColdImportTests(unittest.TestCase):
                     before = db.execute('SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
                 with self.assertRaises(WorldError) as error:
                     world._mutate(lambda current, db: None)
-                self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
+                self.assertEqual(error.exception.code, expected)
                 with closing(sqlite3.connect(path)) as db:
                     self.assertEqual(db.execute('SELECT seq,state FROM snapshots ORDER BY seq').fetchall(), before)
+
+    def test_modern_snapshot_without_pathology_digest_is_invalid_snapshot(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'modern-digest-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+        for index, marker in enumerate((0, 1, True, None, 0.0, '0', -1)):
+            with self.subTest(marker=marker):
+                path = self.base / f'modern-missing-digest-{index}.sqlite'
+                shutil.copyfile(source, path)
+                with closing(sqlite3.connect(path)) as db:
+                    state = json.loads(db.execute(
+                        'SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
+                    state.pop('pathology_sha256')
+                    state['pathology_frozen_at'] = marker
+                    db.execute('DROP TRIGGER snapshots_no_update')
+                    db.execute('UPDATE snapshots SET state=? WHERE seq=1', (
+                        json.dumps(state, ensure_ascii=False, sort_keys=True,
+                                   separators=(',', ':')),))
+                    db.execute("CREATE TRIGGER snapshots_no_update BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT, 'immutable snapshots'); END")
+                    db.commit()
+                with self.assertRaises(WorldError) as error:
+                    WorldStore(path, scenario_path=scenario_path).initialize()
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
 
     def test_legacy_trailing_comma_before_final_geography_is_invalid_for_cold_and_live(self):
         scenario_path = ROOT / 'data/scenarios/iron-4.json'

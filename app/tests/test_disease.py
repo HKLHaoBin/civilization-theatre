@@ -391,7 +391,8 @@ class DiseaseTests(unittest.TestCase):
                 operation = unittest.mock.Mock()
                 with self.assertRaises(WorldError) as error:
                     self.world._mutate(operation)
-                self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
+                self.assertEqual(error.exception.code,
+                                 'INVALID_SNAPSHOT' if index == 4 else 'FROZEN_PATHOLOGY')
                 operation.assert_not_called()
                 self.assertEqual(self.rows(), before)
                 with self.assertRaises(WorldError) as error:

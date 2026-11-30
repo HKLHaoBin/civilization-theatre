@@ -1178,3 +1178,52 @@ External delivery readback
 - `gh pr view 16 -R HKLHaoBin/civilization-theatre` readback — PR 16 open, base `main` at `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` at `fbcd6200419d13a168fbb36f912c4d1e203a508d`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`.
 - The branch push updated PR #16 automatically; no body or comment change was needed.
 - No merge or self-review was performed. The receipt-only readback commit is pushed separately before the required stage JSON is written.
+
+Issue #2 post-integration schema fix — R9
+
+Stage and preserved candidate
+- Relay stage: `i2-fix-r9-20261129`.
+- Child session: `local-7aaf34c4f0f663683f66b1aa51108b55bf8cfd2c99510ae3e22f48a543e02120`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i2`, `issue/i2`.
+- Exact entry local and remote head: `12dda04838ce919c2ad3c524a444275326082867`.
+- Integrated base remains `47b8ee987a2fc788ab244c877631e4e718e9869c`; its ancestry was checked locally and PR #16 still reports it as the `main` base.
+- Read this complete receipt and `C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-review-findings-r9.md` before fixing the three supplied findings.
+- Preserved the existing linked worktree, complete I1/I2/I3/I5/I6/I7 receipt history, integrated implementation contracts, and all 37 pre-existing untracked worker/acceptance artifacts. No reset, clean, stash, rebase, merge, force-push, history rewrite, or unrelated deletion was performed.
+
+Constrained fixes and regressions
+- Rebound only `geography_sha256` in the checked-in `crisis-v1-iron-4/5/6.json` packs from the observed CRLF checkout hash `7557c815c98c41a289745b60267cbbc807a01b2a101b70d402e242c56d3570bd` to the verified canonical-LF source hash `c57b051cd37e8d866418b1b67ec7398c56997843498490676112c004270a687f`. Geography content and `app/data/SOURCES.json` provenance remain unchanged, and production digest verification was not weakened.
+- Added actual temporary-world initialization coverage for every checked-in 4/5/6-country crisis pack, including metadata/source-digest agreement and LF/CRLF identity equivalence.
+- `_lc_root_json()` now rejects a missing row before the live-owner path indexes or splits it. `_lc_cold1136_existing()` rejects an existing empty snapshots table with stable `INVALID_SNAPSHOT`, rather than falling through into world creation and duplicate-table errors.
+- The cold writer records snapshots-table existence inside its original `BEGIN IMMEDIATE` transaction before `CREATE TABLE IF NOT EXISTS`. Only the table created by that transaction may take the existing empty-new-world path; a table created between the outer path probe and writer acquisition remains an invalid existing save. The original quoted root-row fetch, owner cleanup, and native admission/deadline behavior remain in place.
+- Added live/cold empty-table regressions with and without an intents table, unchanged-database-byte assertions, and a writer-boundary creation-race regression.
+- `_lc_validate_snapshot_root()` permits a missing `pathology_sha256` only when `pathology_frozen_at is False`, the P071 legacy JSON-false marker. Modern integer markers (including 0 and 1) require the digest; other non-legacy marker types remain invalid.
+- Retained P071 false-marker restore compatibility. Missing modern digest roots fail with `INVALID_SNAPSHOT`; wrong digest or marker identity against immutable genesis remains `FROZEN_PATHOLOGY`, including the existing submit pre-guard path. Added/updated focused I2 and disease regressions without relaxing rollback or no-operation/no-reservation assertions.
+- AST scope verification found changes only in `WorldStore.initialize`, `_lc_validate_snapshot_root`, `_lc_root_json`, and `_lc_cold1136_existing`; no world definition was added or removed. Each crisis pack changed only its geography digest field.
+
+Permitted final local validation
+- Commands used `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch'` and `PYTHONDONTWRITEBYTECODE=1`; database coverage was limited to test-created temporary local SQLite fixtures.
+- `python3 -B -m unittest -v app.tests.test_i2_cold_import` — final separate run exit 0; 26 tests passed.
+- `python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `python3 -B -m unittest -v app.tests.test_disease` — final separate run exit 0; 14 tests passed.
+- `python3 -B -m unittest -v app.tests.test_crisis` — exit 0; 13 tests passed, including actual initialization of all three checked-in crisis packs.
+- The five final passing suite results total 81 tests; they are separate invocations, not a claimed single combined-suite pass.
+- `python3 -B -m py_compile` for the changed source/tests and preserved I2/I3/I5/I6/I7 modules — exit 0. The exact selection was `app/world.py app/actor_execution.py app/coordinator_execution.py app/coordinator_maintenance.py app/coordinator_scheduler.py app/scenario.py app/adjudication.py app/crisis.py app/actors.py app/material_chain.py app/product_cli.py app/server.py app/tests/test_i2_cold_import.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_scenario.py app/tests/test_disease.py app/tests/test_crisis.py app/tests/test_issue5_i3_compatibility.py app/tests/test_issue5_cross_chain_v1.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_i6_fix_r6.py app/tests/test_issue7_contract.py`.
+- `git diff --check` — exit 0.
+- Earlier attempts are retained as failed results: I2 and one disease initialization hit the existing `EntryBudget.check()` `EXECUTION_STORAGE_BUSY` boundary; disease characterization also exposed the outdated root missing-digest expectation and then the distinct submit pre-guard ordering. The assertions now distinguish `INVALID_SNAPSHOT` at the root decoder from the unchanged `FROZEN_PATHOLOGY` submit guard. Final separate reruns passed without changing production deadlines, retry policy, ledger limits, or source verification. No failed attempt is counted as a pass.
+
+Intended source/tests/data/receipt delivery
+- `app/world.py`
+- `app/tests/test_i2_cold_import.py`
+- `app/tests/test_disease.py`
+- `app/tests/test_crisis.py`
+- `app/data/scenarios/crisis-v1-iron-4.json`
+- `app/data/scenarios/crisis-v1-iron-5.json`
+- `app/data/scenarios/crisis-v1-iron-6.json`
+- `WORKER-RECEIPT.md`
+
+Safety, review, and delivery boundary
+- No credential, live/paid provider, model, browser, device, external/product/private database, CI, native rebuild, release, or product-acceptance operation was performed. Network transport is limited to the explicitly requested Git/GitHub PR delivery and readback.
+- Review remains `not-started`: no self-review, independent review, approval, or merge was performed.
+- Existing unrelated acceptance blockers in the preserved receipt history remain unclaimed. This stage verifies only the supplied integration/schema fixes and the permitted focused/static checks.
+- PR: `https://github.com/HKLHaoBin/civilization-theatre/pull/16`. Source delivery SHA and remote readback are added only after the authorized commit/push; the exact final remote head belongs in `.worker-stage-i2-fix-r9.json` after final delivery verification.

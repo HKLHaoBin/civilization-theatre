@@ -373,9 +373,12 @@ def _lc_validate_snapshot_root(state):
             raise ValueError('snapshot root maps')
         if type(state['status']) is not str or type(state['mode']) is not str:
             raise ValueError('snapshot root labels')
-        # v1/P071 roots legitimately used JSON false and omitted the digest.
-        # Leave optional identity mismatches to _check_frozen_pathology so a
-        # later snapshot keeps the established FROZEN_PATHOLOGY domain.
+        # Only the P071 legacy false marker permits an omitted digest. Modern
+        # roots freeze at an integer time and must carry their identity.
+        if pathology_frozen_at is not False and 'pathology_sha256' not in state:
+            raise ValueError('snapshot pathology digest missing')
+        # Leave identity mismatches to _check_frozen_pathology so a later
+        # snapshot keeps the established FROZEN_PATHOLOGY domain.
         if 'pathology_sha256' in state and type(state['pathology_sha256']) is not str:
             raise ValueError('snapshot pathology digest')
         for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
@@ -1358,6 +1361,8 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
             raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
         return _lc_validate_snapshot_root(state)
     row = _lc_root_row(db, sql, params, columns=(column,))
+    if row is None:
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
     split_leases = []
     split = (_lc_split_top_field(row[0], '_geography', _retained_leases=split_leases)
              if column == 'state' else None)
@@ -2120,8 +2125,13 @@ class WorldStore:
         with _lc_cold1136_writer(self, entry) as db:
             try:
                 db.execute('BEGIN IMMEDIATE')
+                existing_snapshots = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshots'"
+                ).fetchone() is not None
                 db.execute('CREATE TABLE IF NOT EXISTS snapshots (seq INTEGER PRIMARY KEY, state TEXT NOT NULL)')
-                saved = _lc_cold1136_existing(self, db, entry, known_snapshots=True)
+                saved = _lc_cold1136_existing(
+                    self, db, entry, known_snapshots=True,
+                    _allow_empty=not existing_snapshots)
                 if saved is not None:
                     db.commit()
                     return saved
@@ -6746,15 +6756,16 @@ def _lc_cold1136_scenario(path, owner):
     return load_scenario(SimpleNamespace(read_text=read_text))
 
 
-def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
+def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False, _allow_empty=False):
     """One real stored-world operation, including Source generations and Geo.
 
     Caller creates its original connection/transaction. Every payload acquisition
     is inside the earliest Entry's same value owner; only scalar existence runs
     before baseline quotation. No bootstrap label, test-owned with, fake Row,
     new allowance per reader, early generation refund or legacy schema change.
-    Returning None means genuine absence; new-world construction runs outside
-    this cold scope and therefore does not inherit an unrelated Geo allocation.
+    Returning None means genuine absence or the writer's newly created empty
+    table, never an existing empty snapshots table. New-world construction runs
+    outside this cold scope and does not inherit an unrelated Geo allocation.
     """
     from .coordinator_scheduler import (_lc_adm1136_budget_context, _lifecycle_value_context,
         _lc_adm1136_one, _p04_native_current, _LifecycleValueOwner, _LifecycleLiveLedger,
@@ -6778,6 +6789,8 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
         exists = known_snapshots or _lc_adm1136_one(db,
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshots'")
         baseline = _lc_root_row(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1', columns=('state',)) if exists else None
+        if exists and baseline is None and not _allow_empty:
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
     except BaseException as error:
         owner.fail(error)
         raise

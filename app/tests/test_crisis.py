@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.actors import ActorHost
 from app.adjudication import _safe_provider_failure_code
-from app.scenario import ScenarioError, validate_scenario
+from app.scenario import ScenarioError, source_digest, validate_scenario
 from app.world import (
     WorldError,
     WorldStore,
@@ -62,6 +62,21 @@ class CrisisTests(unittest.TestCase):
             self.assertEqual(config['country_count'], count)
             self.assertEqual(len(config['crisis_episode']['country_ids']), count)
             self.assertEqual(config['crisis_episode']['version'], 'p10-crisis-episode-v1')
+
+    def test_fresh_four_five_six_country_crisis_worlds_initialize(self):
+        raw = (DATA / 'geography.json').read_bytes()
+        lf = raw.replace(b'\r\n', b'\n')
+        self.assertEqual(source_digest(lf), source_digest(lf.replace(b'\n', b'\r\n')))
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+            root = Path(directory)
+            for count in (4, 5, 6):
+                self.assertEqual(self._config(count)['geography_sha256'], source_digest(raw))
+                world = WorldStore(
+                    root / f'crisis-{count}.sqlite',
+                    DATA / 'scenarios' / f'crisis-v1-iron-{count}.json')
+                initial = world.initialize()
+                self.assertEqual(initial['scenario_id'], f'crisis-v1-iron-{count}')
+                self.assertEqual(len(initial['countries']), count)
 
     def test_crisis_requires_the_explicit_p04_and_p09_optins(self):
         config = json.loads(
