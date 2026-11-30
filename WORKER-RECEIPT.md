@@ -231,3 +231,39 @@ R6 external delivery
   after the authorized push and PR readback; no unverified SHA is written here.
 - PR #16 remains open at https://github.com/HKLHaoBin/civilization-theatre/pull/16
 - Review status: not-started; no merge or self-review was performed.
+
+R7 constrained fix continuation: i2-fix-r7-20261129
+
+- Preserved the existing `issue/i2` worktree, required integrated base,
+  prior I2/I3 source and tests, complete receipt history, and untracked relay
+  artifacts.
+- Fixed only the direct no-owner geography restore boundary: the strict
+  classification now covers `db.execute(...).fetchone()` for
+  `world_constants.value` and `sha256`.
+- Malformed UTF-8 fetch failures now map to stable
+  `WorldError('INVALID_SNAPSHOT', ...)`; fetch-time SQLite busy/locked
+  classification uses the authoritative SQLite error code/base code and does
+  not inspect exception text.
+- Added a focused `Adjudicator.preview` direct-restore regression covering
+  malformed UTF-8 in both persisted geography fields.
+
+R7 local validation
+
+- `app.tests.test_i2_cold_import.I2ColdImportTests.test_adjudicator_preview_direct_restore_classifies_malformed_geography_fetch` — 1 test passed.
+- `app.tests.test_i2_cold_import` — 21 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 7 tests passed.
+- `python3 -B -m py_compile` for the changed source/test set and preserved
+  I2/I3 modules — exit 0.
+- `git diff --check` — exit 0.
+- No credentials, paid/live/model/browser/device operation, external database
+  service, CI, merge, or self-review was used for validation; review remains
+  not-started.
+
+R7 external delivery
+
+- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
+  after the authorized push and PR readback; no unverified SHA is written here.
+- Required delivery is limited to the requested `issue/i2` push and PR #16
+  update; no CI or other live service operation is authorized.

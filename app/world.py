@@ -2559,10 +2559,10 @@ class WorldStore:
             return baseline if _return_baseline else None
         owner = _lifecycle_value_context.get()
         if owner is None:
-            row = db.execute("SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchone()
-            if row is None:
-                raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
             try:
+                row = db.execute("SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchone()
+                if row is None:
+                    raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
                 raw, expected = row
                 if type(raw) is not str or type(expected) is not str:
                     raise TypeError('存档地理摘要字段类型非法')
@@ -2570,6 +2570,11 @@ class WorldStore:
                     raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
             except WorldError:
                 raise
+            except sqlite3.OperationalError as error:
+                code = getattr(error, 'sqlite_errorcode', None)
+                if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+                raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
             except (AttributeError, TypeError, UnicodeError, ValueError,
                     RecursionError, OverflowError):
                 raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符') from None

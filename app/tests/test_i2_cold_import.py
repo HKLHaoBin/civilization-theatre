@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from app.adjudication import Adjudicator
 from app.coordinator_scheduler import _LifecycleLiveLedger, _LifecycleLiveLimit
 from app.scenario import ScenarioError, canonical_source_bytes, load_scenario, source_digest, validate_scenario
 from app.world import WorldError, WorldStore
@@ -228,6 +229,41 @@ class I2ColdImportTests(unittest.TestCase):
                             world._mutate(lambda current, db: None)
                     self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
                     self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
+
+    def test_adjudicator_preview_direct_restore_classifies_malformed_geography_fetch(self):
+        scenario_path = ROOT / 'data/scenarios/military-v1-iron-4.json'
+        cases = (('value', b'\xff{'), ('sha256', b'\xffbusy'))
+        for field, raw in cases:
+            with self.subTest(field=field):
+                path = self.base / f'adjudicator-preview-malformed-{field}.sqlite'
+                world = WorldStore(path, scenario_path=scenario_path)
+                world.initialize()
+                world.control('resume')
+                adjudicator = Adjudicator(world)
+                initial = world.snapshot()
+                assert initial is not None
+                person_id = initial['persons'][0]['id']
+                intent_id = f'direct-preview-{field}'
+                adjudicator.propose(person_id, intent_id, 'direct restore')
+                state = world.snapshot()
+                assert state is not None
+                version = adjudicator.record(person_id, intent_id, {
+                    'world_id': state['world_id'], 'base_revision': state['revision'],
+                    'ruling': '成功', 'reason': 'direct restore', 'goal': 'wait',
+                    'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+                })
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute('DROP TRIGGER constants_no_update')
+                    db.execute(
+                        f"UPDATE world_constants SET {field}=CAST(? AS TEXT) WHERE key='geography'",
+                        (sqlite3.Binary(raw),),
+                    )
+                    db.execute("CREATE TRIGGER constants_no_update BEFORE UPDATE ON world_constants BEGIN SELECT RAISE(ABORT, 'immutable world constants'); END")
+                    db.commit()
+                with self.assertRaises(WorldError) as error:
+                    adjudicator.preview(person_id, intent_id, version)
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
 
     def test_malformed_snapshot_busy_text_is_invalid_without_storage_retry(self):
         scenario_path = ROOT / 'data/scenarios/iron-4.json'
