@@ -32,7 +32,13 @@ R13 permitted checks and exits
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
 R13 delivery readback
-- Delivery readback is pending the source/tests/receipt commit, requested branch push, PR update, and exact remote-head/PR readback.
+- Source/tests/receipt delivery commit: `247275c892ad50c06f4a6757c6c374200109be93`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `247275c892ad50c06f4a6757c6c374200109be93`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R13 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7265963101`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7265963101` — exit 0; exact R13 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `247275c892ad50c06f4a6757c6c374200109be93`.
+- This receipt readback update is documentation-only after the verified source/tests push and PR comment. Its final receipt commit and remote head must be read back separately before the completion relay is written.
+- Review remains `not-started`; no self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
 
 R11 constrained fix scope and implementation
 - Stage: `i7-fix-r11-20261129`; child session: `local-0eeee8ae748f92dd319fbb6037e15ffe9a3e08e918b241a84fe39f3f5bcd9276`.
