@@ -594,6 +594,52 @@ class ProviderRoutingTests(unittest.TestCase):
                 router.close()
                 self.assertTrue(router.closed)
 
+    def test_router_close_resource_rejects_delayed_method_lookup_after_route_retirement(self):
+        adapter = _BoundaryAdapter()
+        router = ProviderRouter('real', roles=adapter)
+        begin_seen = threading.Event()
+        errors = []
+        original_begin = router._begin_dispatch
+
+        def begin_dispatch(captured, generation):
+            lease = original_begin(captured, generation)
+            begin_seen.set()
+            return lease
+
+        router._begin_dispatch = begin_dispatch
+
+        def dispatch():
+            try:
+                router.role({'synthetic': 'retired'}, None)
+            except BaseException as error:
+                errors.append(error)
+
+        dispatch_thread = threading.Thread(target=dispatch)
+        dispatch_thread.start()
+        try:
+            self.assertTrue(begin_seen.wait(3))
+            self.assertTrue(adapter.role_lookup.wait(3))
+            self.assertEqual(router.close_resource(adapter), 'blocked')
+            self.assertTrue(router.cleanup_pending)
+            self.assertEqual(adapter.calls, [])
+            self.assertEqual(adapter.closed, 0)
+        finally:
+            adapter.release_lookup.set()
+            dispatch_thread.join(3)
+
+        self.assertFalse(dispatch_thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ProviderFault)
+        self.assertEqual(errors[0].code, 'PROVIDER_ROUTER_CLOSED')
+        self.assertEqual(adapter.calls, [])
+        self.assertEqual(adapter.closed, 0)
+        self.assertTrue(router.cleanup_pending)
+
+        router.close()
+        self.assertEqual(adapter.closed, 1)
+        self.assertTrue(router.closed)
+        self.assertFalse(router.cleanup_pending)
+
     def test_router_close_defers_adapter_until_captured_role_or_dm_crosses_boundary(self):
         for kind in ('role', 'dm'):
             with self.subTest(kind=kind):

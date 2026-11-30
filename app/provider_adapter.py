@@ -87,10 +87,11 @@ class _DispatchLease:
 
     def admit_call(self):
         with self.router._close_lock:
-            if self.state != 'admitted':
+            if (self.state != 'admitted'
+                    or self.router._route_retired_locked(self.adapter)):
                 raise ProviderFault('PROVIDER_ROUTER_CLOSED')
-            # Retirement may happen after admission. The adapter remains owned
-            # by this lease until the call boundary is crossed.
+            # Router-wide retirement may happen after admission. The adapter
+            # remains owned by this lease until the call boundary is crossed.
             self.state = 'invoking'
 
 

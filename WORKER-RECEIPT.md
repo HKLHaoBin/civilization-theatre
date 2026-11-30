@@ -11,7 +11,7 @@ Stage
 - PR base/head readback: main / issue/i7
 - PR state at readback: OPEN
 - Review: not started; no merge performed
-- Current replacement fix stage: `i7-fix-r11-20261129`; verifies the R11 lifecycle route-retirement, teardown-failure, and Attempt-pending fixes; independent review remains not started
+- Current replacement fix stage: `i7-fix-r12-20261129`; verifies the R12 lease-admission route-retirement fix; independent review remains not started
 
 R11 constrained fix scope and implementation
 - Stage: `i7-fix-r11-20261129`; child session: `local-0eeee8ae748f92dd319fbb6037e15ffe9a3e08e918b241a84fe39f3f5bcd9276`.
@@ -45,6 +45,27 @@ R11 delivery readback
 - No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
 - The completion relay is written only after the final receipt push and exact remote-head/PR readback.
 
+
+R12 constrained fix scope and implementation
+- Stage: `i7-fix-r12-20261129`; child session: `local-3fd607a53f2c248b3f501eeb0f0154f2b3168a9f92c4d6b846bbedcec394d850`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `88caaab90fd24c3b2d008c80ea3b973f324a1601`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` remains the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, stash, overwrite, merge, or rebase was performed.
+- `_DispatchLease.admit_call()` now checks the adapter route's retired state under the same router close lock that `close_resource()` uses to retire routes. A delayed adapter method lookup therefore fails with `PROVIDER_ROUTER_CLOSED` before invocation after resource retirement.
+- A retired adapter remains in `_close_pending` when the lease is blocked, so the failed admission leaves cleanup retryable; the later close retry closes the adapter exactly once. Prior router-wide close admission semantics remain unchanged.
+- Added the focused fake/redacted delayed method-lookup regression `test_router_close_resource_rejects_delayed_method_lookup_after_route_retirement`, proving `close_resource()` returns `blocked`, no adapter call occurs after retirement, the existing closed/cancellation code is raised, and pending cleanup completes on retry.
+- Intended source/tests/docs: `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R12 permitted checks and exits
+- Entry-candidate control run: the new regression failed before the source fix because delayed lookup reached the adapter call boundary instead of raising `PROVIDER_ROUTER_CLOSED`.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_close_resource_rejects_delayed_method_lookup_after_route_retirement` — exit 0; focused regression passed.
+- The focused regression repeated 25 times — exit 0 on every repetition; 25 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 45 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 63 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
 
 R8 replacement scope and implementation
 - Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
