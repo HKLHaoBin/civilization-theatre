@@ -342,6 +342,49 @@ def _lc_snapshot_json(raw, *, _graph_prepaid=False):
         raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
 
 
+_SNAPSHOT_ROOT_REQUIRED = frozenset({
+    'world_id', 'revision', 'time', 'horizon', 'status', 'mode',
+    'countries', 'places', 'persons', 'events', 'queue', 'in_transit',
+    '_config', '_queue_seq', 'ledger', 'pathology', 'pathology_frozen_at',
+    'pathology_sha256', '_observations', '_commands', '_messages',
+})
+
+
+def _lc_validate_snapshot_root(state):
+    """Reject a valid-JSON value that cannot be a persisted world root."""
+    try:
+        if type(state) is not dict or not _SNAPSHOT_ROOT_REQUIRED <= set(state):
+            raise ValueError('snapshot root fields')
+        if type(state['world_id']) is not str or not state['world_id'].strip():
+            raise ValueError('snapshot world identity')
+        if (type(state['revision']) is not int or state['revision'] < 1
+                or type(state['time']) is not int or state['time'] < 0
+                or type(state['horizon']) is not int or state['horizon'] < 0
+                or type(state['pathology_frozen_at']) is not int
+                or state['pathology_frozen_at'] < 0
+                or type(state['_queue_seq']) is not int or state['_queue_seq'] < 0):
+            raise ValueError('snapshot root counters')
+        if any(type(state[key]) is not list for key in
+               ('countries', 'places', 'persons', 'events', 'queue', 'in_transit', '_commands')):
+            raise ValueError('snapshot root collections')
+        if any(type(state[key]) is not dict for key in
+               ('_config', 'ledger', 'pathology', '_observations', '_messages')):
+            raise ValueError('snapshot root maps')
+        if type(state['status']) is not str or type(state['mode']) is not str:
+            raise ValueError('snapshot root labels')
+        if type(state['pathology_sha256']) is not str:
+            raise ValueError('snapshot pathology digest')
+        for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
+            if key in state and type(state[key]) is not str:
+                raise ValueError('snapshot scenario identity')
+        for key in ('_geography', 'economy', '_p04', '_lifecycle'):
+            if key in state and type(state[key]) is not dict:
+                raise ValueError('snapshot optional root')
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise WorldError('INVALID_SNAPSHOT', '存档根结构非法') from None
+    return state
+
+
 def _lc_optin(genesis):
     config=genesis['_config']; wake=config.get('event_wakeup')
     return (type(wake) is dict and wake.get('version')==_LC_WAKEUP
@@ -984,10 +1027,25 @@ def _lc_root_row(db, sql, params=(), *, columns):
     """
     from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_raw_charge
     owner = _lifecycle_value_context.get()
+    snapshot_state = tuple(columns) == ('state',)
+
+    def fetch_snapshot(cursor):
+        try:
+            return cursor.fetchone()
+        except sqlite3.OperationalError as error:
+            if not snapshot_state:
+                raise
+            code = getattr(error, 'sqlite_errorcode', None)
+            text = str(error).lower()
+            if ((code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
+                    or 'locked' in text or 'busy' in text):
+                raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+            raise WorldError('INVALID_SNAPSHOT', '存档文本不是合法UTF-8') from None
+
     if owner is None:
         cursor = db.execute(sql, params)
         try:
-            return cursor.fetchone()
+            return fetch_snapshot(cursor)
         finally:
             cursor.close()
     owner.reserve(4096, 'root-query-metadata')
@@ -1001,7 +1059,7 @@ def _lc_root_row(db, sql, params=(), *, columns):
         size = 0 if width is None else width[0]
         owner.reserve(_lifecycle_raw_charge(size, len(columns)), 'root-native-row')
         cursor = db.execute(sql, params)
-        return cursor.fetchone()
+        return fetch_snapshot(cursor)
     finally:
         if cursor is not None:
             cursor.close()
@@ -1011,13 +1069,14 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
     from .coordinator_scheduler import _lifecycle_value_context
     owner = _lifecycle_value_context.get()
     if owner is None:
-        row = db.execute(sql, params).fetchone()
+        row = _lc_root_row(db, sql, params, columns=(column,))
         if row is None:
             raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
         try:
-            return _strict_json_loads(row[0])
+            state = _strict_json_loads(row[0])
         except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
             raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
+        return _lc_validate_snapshot_root(state)
     row = _lc_root_row(db, sql, params, columns=(column,))
     split_leases = []
     split = (_lc_split_top_field(row[0], '_geography', _retained_leases=split_leases)
@@ -1035,13 +1094,13 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
             if _include_geography:
                 state['_geography'] = _lc_snapshot_json(extracted, _graph_prepaid=True)
             extracted = None
-            return state
+            return _lc_validate_snapshot_root(state)
         finally:
             projected = extracted = split = None
             _lc_release_top_field_leases(owner, split_leases,
                 ('cold1146-top-field-projection', 'cold1146-top-field-value',
                  'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
-    return _lc_snapshot_json(row[0])
+    return _lc_validate_snapshot_root(_lc_snapshot_json(row[0]))
 
 
 def _lifecycle_project(read, genesis, through_revision):
@@ -6098,7 +6157,7 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
             split = _lc_split_top_field(raw, '_geography',
                                         _retained_leases=split_leases)
             if split is None:
-                return decode(raw)
+                return _lc_validate_snapshot_root(decode(raw))
             projected, extracted = split
             split = None
             _lc_release_top_field_leases(owner, split_leases,
@@ -6110,7 +6169,7 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
                     ('cold1146-top-field-projection',))
                 state['_geography'] = decode(extracted)
                 extracted = None
-                return state
+                return _lc_validate_snapshot_root(state)
             finally:
                 projected = extracted = split = None
                 _lc_release_top_field_leases(owner, split_leases,

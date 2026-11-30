@@ -177,6 +177,52 @@ class I2ColdImportTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
                 self.assertNotIsInstance(error.exception, json.JSONDecodeError)
 
+    def test_malformed_utf8_snapshot_text_is_invalid_for_cold_and_live_restore(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'malformed-utf8-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+
+        for label in ('cold', 'live'):
+            with self.subTest(path=label):
+                path = self.base / f'malformed-utf8-{label}.sqlite'
+                shutil.copyfile(source, path)
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute('DROP TRIGGER snapshots_no_update')
+                    db.execute('UPDATE snapshots SET state=CAST(? AS TEXT) WHERE seq=1',
+                               (sqlite3.Binary(b'\xff{'),))
+                    db.execute("CREATE TRIGGER snapshots_no_update BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT, 'immutable snapshots'); END")
+                    db.commit()
+                world = WorldStore(path, scenario_path=scenario_path)
+                with self.assertRaises(WorldError) as error:
+                    if label == 'cold':
+                        world.initialize()
+                    else:
+                        world._mutate(lambda current, db: None)
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
+
+    def test_structurally_invalid_json_roots_are_invalid_snapshot_before_scenario_checks(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        roots = ('{}', '[]', 'null', '"not-a-world"', '0', 'true', '{"_config":{}}')
+        for label, raw in enumerate(roots):
+            for operation in ('cold', 'live'):
+                with self.subTest(root=raw, operation=operation):
+                    path = self.base / f'invalid-root-{label}-{operation}.sqlite'
+                    with closing(sqlite3.connect(path)) as db:
+                        db.executescript(
+                            'CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL);'
+                            'CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT);'
+                        )
+                        db.execute('INSERT INTO snapshots VALUES(1,?)', (raw,))
+                        db.commit()
+                    world = WorldStore(path, scenario_path=scenario_path)
+                    with self.assertRaises(WorldError) as error:
+                        if operation == 'cold':
+                            world.initialize()
+                        else:
+                            world._mutate(lambda current, db: None)
+                    self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+
     def test_pending_high_surrogate_followed_by_text_is_invalid_snapshot(self):
         from app.coordinator_scheduler import _LifecycleJSONScan
 
