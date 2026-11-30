@@ -1,3 +1,501 @@
+
+
+# Issue #7 worker receipt
+
+R1 integration-only main merge
+- Stage: `i7-integrate-main-r1-20261129`; child session: `local-e18010959da315d4e8b60ab9c0f59ebe8d47d0b5360b503760a8e80c6ce2697d`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`.
+- Integration base verified after `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main`: `origin/main` = `7783b51ee4415b88ecc8c901a438a6eebbc63c57`.
+- Issue #7 head at integration entry: `a09562b7fd20e78d8f8c27b5583c3c0a4da9f6d3`; reviewed base `d982ac578113fc9bb74dbdd6422db5831068d5a2` remains an ancestor.
+- Ran `git merge --no-edit origin/main` into `issue/i7`. The only merge conflict was `WORKER-RECEIPT.md`; it was resolved by retaining the complete I7 receipt history together with the incoming I1/I3/I5/I6 receipt history.
+- The merged I3 compatibility source/tests, I5 cross-chain source/tests, I6 crisis/succession source/contracts/tests, and all existing I7 provider-lifecycle source/tests remain in the candidate. Every pre-existing untracked worker prompt, log, and completion JSON remains untracked and preserved.
+- No reset, clean, force-push, dropped commit, source rewrite to avoid conflict, PR merge, self-review, independent review, CI, release, live provider, account, billing, browser, device, or product acceptance was performed in this integration stage.
+
+
+R14 constrained fix scope and implementation
+- Stage: `i7-fix-r14-20261129`; child session: `local-8c390425a6710d70c3f902a36644b28858842671def4a525e3214cea779258f5`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `ce35182bcfbb6a35ffd52a8668917697f8544068`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, or rebase was performed.
+- `Coordinator.close()` now retains the original host/worker cleanup error while its finally-equivalent path joins the coordinator worker, finishes the heartbeat attempt, releases the captured coordinator permit when maintenance is joined, and computes `cleanup_pending` from all remaining retryable state. A failed host close remains retryable and cannot falsely complete coordinator shutdown.
+- `ProviderRouter` now deduplicates pending ownership and deferred/admitted cleanup fences by underlying resource identity. Distinct `RealProviderAdapter` wrappers around one gateway therefore produce one pending owner and one gateway close attempt; route retirement and dispatch leases still cover every wrapper.
+- Added focused fake/redacted regressions for Coordinator common teardown after a host cleanup failure and non-idempotent gateway ownership through both `close()` and `close_resource()`.
+- Intended source/tests/receipt files: `app/server.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made. GitHub transport is limited to the explicitly requested PR delivery.
+
+R14 permitted checks and exits
+- The two new focused regressions repeated 25 times — exit 0 on every repetition; 50 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 48 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 66 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/server.py app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R14 delivery readback
+- Source/tests/receipt delivery commit: `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R14 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7266803143`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7266803143` — exit 0; exact R14 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `b799e12cd11c3323f17509c78a4d157acf65bef6`.
+- This final receipt follow-up is documentation-only after the verified source/tests push and PR delivery note. Its final receipt commit and remote head must be read back separately before the completion relay is written.
+- Review remains `not-started`; no self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
+Stage
+- Issue: #7 — Complete role/DM configuration and real-service seam
+- Worktree: D:/Dev/src/civilization-theatre-workers/i7
+- Branch: issue/i7
+- Exact supplied base: 9179892d86d6344615e79c684d28ab6949ffa34c
+- Source delivery commit: 15cd9f9377b093c31d6bda56c47b27755ba97a37
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/11
+- PR base/head readback: main / issue/i7
+- PR state at readback: OPEN
+- Review: not started; no merge performed
+- Current replacement fix stage: `i7-fix-r13-20261129`; verifies the R13 UsageJournal per-write symlink guard; independent review remains not started
+
+R13 constrained fix scope and implementation
+- Stage: `i7-fix-r13-20261129`; child session: `local-43330a19b0a599999b51dc74f8aa3d0241a754aae040ab943219fffd855bd28a`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `35748ec9658193e06cc66ee9c887f1e3299f2e40`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor and remains the PR base.
+- Preserved the existing linked worktree, all prior I7/I3 source, and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, rebase, or unrelated deletion was performed.
+- `UsageJournal.append()` now revalidates `provider-usage.jsonl` after `_load()` and again immediately before opening it. A path replaced by a symlink after the first append therefore fails closed with `INVALID_USAGE_FILE` even while `_loaded` is true, without changing bounded-write or existing error semantics.
+- Added the focused fake/redacted regression `test_usage_journal_rechecks_symlink_before_each_append`: it writes once, replaces the journal path with a symlink to a synthetic target, proves the second append fails closed, and verifies the target bytes are unchanged.
+- Intended source/tests/receipt files: `app/usage_accounting.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, model, browser, device, or CI call was made. GitHub transport is limited to the explicitly requested PR delivery.
+
+R13 permitted checks and exits
+- The focused symlink regression repeated 25 times — exit 0 on every repetition; 25 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 46 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 64 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/usage_accounting.py app/tests/test_issue7_contract.py app/actors.py app/provider_adapter.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R13 delivery readback
+- Source/tests/receipt delivery commit: `247275c892ad50c06f4a6757c6c374200109be93`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `247275c892ad50c06f4a6757c6c374200109be93`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R13 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7265963101`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7265963101` — exit 0; exact R13 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `247275c892ad50c06f4a6757c6c374200109be93`.
+- This receipt readback update is documentation-only after the verified source/tests push and PR comment. Its final receipt commit and remote head must be read back separately before the completion relay is written.
+- Review remains `not-started`; no self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
+R11 constrained fix scope and implementation
+- Stage: `i7-fix-r11-20261129`; child session: `local-0eeee8ae748f92dd319fbb6037e15ffe9a3e08e918b241a84fe39f3f5bcd9276`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `0a558530b62eb383be16311a2e4ba9aa1d68b4c1`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` remains the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, or rebase was performed.
+- `ProviderRouter.close_resource()` now retires each resource-owned adapter route before cleanup bookkeeping can remove it. `_route()` and `_begin_dispatch()` reject both fresh and captured dispatches for that retired adapter, closing the capture-to-begin gap without retiring unrelated routes; admitted leases and deferred cleanup remain retryable.
+- `_cancel_lifecycle()` now captures router/gateway cancellation failures, while `ActorHost.close()` still transfers provider ownership, runs worker teardown, records pending owners, refreshes cleanup state, and re-raises the captured cleanup failure with later cleanup failures noted.
+- Cleanup refresh now observes live Attempt heartbeat/provider-call threads. Actor finalization moves any still-live Attempt thread/calls into pending-thread bookkeeping before clearing the active Attempt, so close cannot report completion while provider work remains live.
+- Added three fake/redacted regressions covering delayed role/DM route capture, lifecycle router-close failure with common teardown, and a blocked Attempt.call that keeps close retryable until quiescence.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R11 permitted checks and exits
+- Entry-candidate control run: the three new regressions failed as expected — 4 assertion failures across 3 test methods — before the source fix.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_close_resource_retires_capture_gap_before_adapter_dispatch app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_router_close_failure_still_runs_common_host_teardown app.tests.test_issue7_contract.ProviderRoutingTests.test_close_keeps_live_attempt_provider_call_pending_until_quiescent` — exit 0; 3 focused regressions passed.
+- The three new regressions repeated 25 times — exit 0 on every repetition; 75 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 44 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 62 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+- Source/tests/receipt delivery commit: `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+
+R11 delivery readback
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `95037b0affd800d2df8a9b017d0f8385b9cf94d0`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R11 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7264536794`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7264536794` — exit 0; exact R11 comment body and URL were read back.
+- This receipt-only follow-up is pushed after the verified source delivery. Its final remote head is read back separately and bound only in `.worker-stage-i7-fix-r11.json`; review remains `not-started` and no merge was performed.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+- The completion relay is written only after the final receipt push and exact remote-head/PR readback.
+
+
+R12 constrained fix scope and implementation
+- Stage: `i7-fix-r12-20261129`; child session: `local-3fd607a53f2c248b3f501eeb0f0154f2b3168a9f92c4d6b846bbedcec394d850`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `88caaab90fd24c3b2d008c80ea3b973f324a1601`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` remains the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, stash, overwrite, merge, or rebase was performed.
+- `_DispatchLease.admit_call()` now checks the adapter route's retired state under the same router close lock that `close_resource()` uses to retire routes. A delayed adapter method lookup therefore fails with `PROVIDER_ROUTER_CLOSED` before invocation after resource retirement.
+- A retired adapter remains in `_close_pending` when the lease is blocked, so the failed admission leaves cleanup retryable; the later close retry closes the adapter exactly once. Prior router-wide close admission semantics remain unchanged.
+- Added the focused fake/redacted delayed method-lookup regression `test_router_close_resource_rejects_delayed_method_lookup_after_route_retirement`, proving `close_resource()` returns `blocked`, no adapter call occurs after retirement, the existing closed/cancellation code is raised, and pending cleanup completes on retry.
+- Intended source/tests/docs: `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R12 permitted checks and exits
+- Entry-candidate control run: the new regression failed before the source fix because delayed lookup reached the adapter call boundary instead of raising `PROVIDER_ROUTER_CLOSED`.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_close_resource_rejects_delayed_method_lookup_after_route_retirement` — exit 0; focused regression passed.
+- The focused regression repeated 25 times — exit 0 on every repetition; 25 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 45 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 63 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R12 delivery readback
+- Source/tests/receipt delivery commit: `084f8ef8fae8a2eb7a961a7e357262c6ea43c430`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `084f8ef8fae8a2eb7a961a7e357262c6ea43c430`.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `084f8ef8fae8a2eb7a961a7e357262c6ea43c430`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R12 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7265088342`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7265088342` — exit 0; exact R12 comment body and URL were read back.
+- This receipt follow-up is documentation-only and follows the verified source delivery. Its final remote head is read back separately and bound only in `.worker-stage-i7-fix-r12.json`; review remains `not-started` and no merge was performed.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
+R8 replacement scope and implementation
+- Stage: `i7-fix-r8-20261129`; child session: `local-003247fa667fd92c1e0451015b1b397e43b8405bfc412f811680433d08a06f82`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local and remote `0f9e9d43583a6ac84911ef471c7cdc708b1b2ef2`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No main merge/rebase or other worktree change was performed.
+- Finding 1: direct real-gateway role/DM dispatch captures a provider generation and registers a short ownership transition under `_worker_lock`; close/retirement increments the generation before clearing the owner, so a captured late role/DM request fails closed before `RealGateway.role()`/`dm()`.
+- Finding 2: ProviderRouter now fences route generations and tracks in-flight dispatches without holding `_close_lock` across adapter role/DM calls. Retirement can proceed while an adapter is blocked; cleanup retains an explicitly pending router until the blocked dispatch exits, then a later close retry completes it.
+- Provider shutdown cleanup no longer holds the host worker lock across provider close hooks; the existing original-error, failed-owner retry, no-double-close, and cleanup-pending semantics remain intact.
+- Focused fake/redacted regressions cover direct gateway late role/DM dispatch and blocked provider cancellation/retirement.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R8 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests` — exit 0; 28 focused provider-routing tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 35 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 18 synthetic real-provider/lifecycle tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
+R8 source delivery readback
+- Source/tests/docs commit: `cd0aacaae44c6e197ec038debc3257a86aa4580b`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `cd0aacaae44c6e197ec038debc3257a86aa4580b`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R8 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7261238814`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7261238814` — exit 0; exact R8 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `cd0aacaae44c6e197ec038debc3257a86aa4580b`.
+- A final documentation-only receipt commit follows this readback; review remains `not-started`; no merge, CI, release, device, real provider, account, or billing acceptance was run or claimed.
+
+R9 constrained fix scope and implementation
+- Stage: `i7-fix-r9-20261129`; child session: `local-533039e6ef61e3bf6c238574d7d403658fedbc70bdb783bf9cda859493110878`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `023e3e842ca2b7db6a1f42fb83add0b157fb657c`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is the PR base and ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No main merge/rebase or other worktree change was performed.
+- The lifecycle path now captures the direct gateway's provider generation through the existing ownership snapshot and dispatches DM through `_dispatch_real_gateway()`. The same worker-lock generation/owner check now runs immediately before `gateway.dm()`, so close/retirement rejects a stale lifecycle dispatch before it reaches the retired gateway.
+- Added a fake/redacted lifecycle-close race that pauses after the lifecycle IO check, retires/closes the gateway, resumes dispatch, and proves no DM call reaches the retired gateway while host close completes with existing cleanup state.
+- Intended source/tests/docs: `app/actors.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R9 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch` — exit 0; focused lifecycle-close regression passed.
+- The focused lifecycle-close regression repeated 25 times with exit 0 on every repetition.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 36 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py && node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs && git diff --check` — exit 0; 13 VM/fakeDOM settings tests passed.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R9 delivery readback
+- Source/tests/docs commit: `cf74c87a5958be87af06c0524154a94198cc3d2d`; it contains only `app/actors.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md` for this R9 stage.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `cf74c87a5958be87af06c0524154a94198cc3d2d`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R9 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7262288624`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7262288624` — exit 0; exact R9 comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `cf74c87a5958be87af06c0524154a94198cc3d2d`.
+- This receipt update is the documentation-only follow-up to the verified source delivery. The final remote head after this receipt update is read back separately and is bound only in the required R9 completion JSON; review remains `not-started` and no merge was performed.
+
+R9 recovery scope and validation
+- Stage: `i7-fix-r9-recovery-20261129`; child session: `local-533158ef5d18c0eebe03dea50645f4c2ad8c891b12523a121a0de31051291fa1`.
+- Recovery entry verification found local `HEAD` and `origin/issue/i7` already at `0263db36d2e52b86f34a24559b28d50544a8ad0e`, rather than the supplied pre-recovery `023e3e842ca2b7db6a1f42fb83add0b157fb657c`. `git diff` was empty; the named `app/actors.py` and `app/tests/test_issue7_contract.py` changes were already delivered in `cf74c87a5958be87af06c0524154a94198cc3d2d`, and the prior receipt follow-up was already in `0263db3`. No reset, clean, discard, stash, overwrite, merge, or rebase was performed. All existing untracked diagnostic, prompt, log, and completion files were preserved.
+- The existing R9 source is correct as-is: `resolve_lifecycle_jobs()` captures the gateway generation with `_provider_binding_snapshot()` and dispatches DM through `_dispatch_real_gateway()`. That helper rechecks gateway identity, generation, closing/closed/retired state, and increments the active-dispatch count under `_worker_lock` before `gateway.dm()`. Provider retirement increments the generation before clearing ownership, so a concurrent close rejects the lifecycle call with existing `ACTOR_EXECUTION_CANCELLED` semantics before retired DM I/O; no cleanup-pending state is created for a dispatch that never started.
+- The focused fake/redacted race remains deterministic: it pauses after lifecycle preparation, starts close, waits for the gateway retirement marker, then releases the lifecycle caller and proves that no DM call reaches the retired gateway while close completes and cleanup returns to false.
+- No application or test rewrite was necessary during recovery; the already-delivered source/test candidate was validated without changing prior I7/I3 behavior. No credential, token, cookie, private log, database, live/paid provider, network service, model, browser, device, or CI call was made.
+
+R9 recovery permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q app.tests.test_issue7_contract.ProviderRoutingTests.test_lifecycle_gateway_capture_after_close_fails_before_retired_dm_dispatch` repeated 25 times — exit 0 on every repetition; 25 passed, 0 failed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 36 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py && node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R10 constrained fix and validation
+- Stage: `i7-fix-r10-20261129`; child session: `local-d1561fe7d1678c518fa7007798f0dd765499bf86d9195cf807b6a37a685103c8`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `90ae0d996ee54a4a3f8a5fa49a0cf48a92393892`; required review base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, stash, overwrite, merge, or rebase was performed.
+- `_dispatch_real_gateway()` now resolves and admits the captured role/DM method under the host ownership fence before provider I/O. A concurrent close cannot close a gateway while a delayed descriptor is still before the call boundary; a dispatch captured after retirement still fails closed.
+- `ProviderRouter._dispatch()` now owns a pre-invocation lease. Retirement remains non-blocking, but adapter close is deferred while a captured role/DM call is delayed before invocation; hung in-flight adapters remain retryable pending cleanup.
+- Lifecycle cancellation uses the router's resource ownership when the production adapter delegates the same gateway. `RealProviderAdapter.close()` is idempotent, so `_cancel_lifecycle()` and router cleanup close the production gateway once while preserving unrelated adapter cleanup order and retryability.
+- Direct in-flight dispatch cleanup records successful gateway close, removes the pending owner when the last captured call exits, refreshes `cleanup_pending`, and permits the host to become closed without a second gateway close.
+- Added focused fake/redacted regressions at the actual role/DM boundary for direct gateway and ProviderRouter dispatch, lifecycle single-close ownership, and successful post-close pending cleanup. Prior I7/I3 routing, cancellation, retry, journal, redaction, pause, and heartbeat surfaces were not otherwise changed.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R10 permitted checks and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 41 fake/redacted Issue #7 contract tests passed.
+- The five new provider-boundary/lifecycle regressions were repeated together 25 times — exit 0 on every repetition; 125 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 59 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM settings tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
+R10 delivery readback
+- Source/tests/docs commit: `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact source-delivery head `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `0163c8b7e3ea52c913f88ef407f528216bc098e9`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R10 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7263718344`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7263718344` — exit 0; exact R10 comment body and URL were read back.
+- This receipt update is documentation-only and follows the verified source push and PR delivery note. The final remote head after this receipt update must be read back separately and bound only in `.worker-stage-i7-fix-r10.json`; review remains `not-started` and no merge was performed.
+
+R7 replacement scope and implementation
+- Stage: `i7-fix-r7-20261129`; child session: `local-04d09385341eb995aa580e04e089a3f06290fcecfb12a1ab0281eef1491d40a3`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, local `f5494957cc7cd2070a70b6d111d03b8a9ccc6fa0`; required current base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and all pre-existing untracked worker prompts, logs, and completion JSON files. No main merge/rebase or other worktree change was performed.
+- Finding 1: provider ownership retirement now marks the bound ProviderRouter retired under the worker lock before teardown. Router role/DM dispatch is serialized with router close and checks the retired/closed guard before invoking a real or scripted adapter; a captured late route fails with `PROVIDER_ROUTER_CLOSED` without reaching the adapter.
+- Finding 2: `close()` refreshes the complete cleanup state and marks `_closed` only when provider, worker, lease, and pending-thread cleanup are all clear. Lease obligations and live provider threads remain retained so a later close retries them instead of becoming permanently closed.
+- Focused fake/redacted regressions cover late router dispatch after close, transient lease-release retry, and pending provider-thread retry.
+- Intended source/tests/docs: `app/actors.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, `WORKER-RECEIPT.md`, and `memory-graph.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made.
+
+R7 permitted checks and exits
+- Before the fix, the three new regressions produced two failures and one setup error against the entry candidate, covering the reviewed late-dispatch and cleanup-pending paths.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests.test_router_capture_after_close_fails_before_adapter_dispatch app.tests.test_issue7_contract.ProviderRoutingTests.test_close_retries_transient_lease_cleanup_before_marking_closed app.tests.test_issue7_contract.ProviderRoutingTests.test_close_retries_pending_provider_thread_before_marking_closed` — exit 0; 3 focused regressions passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 33 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- I3 source surfaces were not modified by this R7 change; no I3 runtime/database check was run because the stage forbids database calls.
+
+R7 delivery readback
+- Source/tests/docs commit: `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- `git push origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact remote head `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7259944854`; the exact comment body and API readback were verified.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, base `main` / `d982ac578113fc9bb74dbdd6422db5831068d5a2`, head `issue/i7` / `1ec2c15ad73dcc58bfbd253b25bf712c24c2c994`.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed.
+
+Delivered files
+- ISSUE7-REAL-SERVICE.md
+- app/actors.py
+- app/credential_adapter.py
+- app/product_cli.py
+- app/provider_adapter.py
+- app/real_settings.py
+- app/redaction.py
+- app/tests/test_issue7_contract.py
+- app/usage_accounting.py
+- app/web/settings.html
+- memory-graph.md
+
+Implementation evidence
+- ProviderRouter has independent roles and dm adapters and rejects real-mode Pi fallback.
+- Product real mode binds the RealGateway through the explicit router; missing routes fail before the legacy Pi start path.
+- WindowsCredentialAdapter retains the native-shaped opaque-secret boundary; InMemoryCredentialAdapter is synthetic-test-only.
+- UsageJournal bounds event shape, file/line size, and request indexes; identical event replays are idempotent and conflicting replays fail with USAGE_EVENT_CONFLICT.
+- Existing gateway retry budget and unknown-usage behavior are exercised through fake transports; no cost is converted from unknown to zero.
+- Existing host/coordinator failure path remains the fail-closed technical-pause boundary; contract tests verify the pause hook and no-fallback route.
+- Settings UI states that saving does not test a connection and real call/connection/billing acceptance is unverified.
+- DM submission now honors a bound `scripted-pi` ProviderRouter when no real gateway is present; real-mode route mismatches fail closed without restoring a Pi fallback.
+- `_stop()` treats the router as optional and closes a worker-free real gateway when construction bypassed `ActorHost.__init__`.
+- Redaction normalizes `Set-Cookie` to `set_cookie`; mixed-case cookie-key regressions are covered.
+- No credential, token, cookie, private log, database, or .env file was read. Test values are synthetic/redacted only.
+
+Permitted checks and exits
+- `python3 -m py_compile app/redaction.py app/usage_accounting.py app/provider_adapter.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/actors.py app/product_cli.py app/tests/test_issue7_contract.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `git diff --check` — exit 0.
+- `python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 29 synthetic tests passed, including the three new regressions.
+- `python3 -m unittest -v app.tests.test_siwc1008_settings` — exit 0; 5 synthetic settings-lock tests passed.
+- `node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+
+Resumed fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract.ProviderRoutingTests app.tests.test_issue7_contract.RedactionAndPauseContractTests` — exit 0; 9 fake/redacted routing and redaction tests passed, including the three new regressions.
+- `node --check app/web/settings.js` and `node --check app/pi_worker.mjs` — exit 0.
+- `python3 -m py_compile app/actors.py app/redaction.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This resumed stage made no credential, live/paid, network, model, browser, device, or database calls.
+
+R3 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 13 fake/redacted Issue #7 contract tests passed, including bound real-router/gateway teardown and no-double-close coverage.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `python3 -m py_compile app/actors.py app/redaction.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, live/paid, network, model, browser, device, or database calls.
+
+R4 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 15 fake/redacted Issue #7 contract tests passed, including adapter-close failure, gateway-close attempt, worker-stop attempt, original-error preservation, and no-double-close coverage.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 33 synthetic contract tests passed.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs` — exit 0.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, paid, live-service, model, browser, device, or database calls.
+
+Additional bounded checks not used as Issue #7 acceptance
+- `python3 -m unittest -v app.tests.test_web_assets` — exit 1. The unchanged pre-existing observation HTML contract expected the literal `未接入`; the failure is outside this Issue #7 scope and no web observation asset was modified.
+- `python3 -m unittest -v app.tests.test_siwc992_backend` — exit 1 with 2770 synthetic SIWC boundary failures. This was not used for Issue #7 acceptance; the SIWC implementation was not changed in this stage and the failure was not investigated because I1–I6 surfaces are excluded.
+- `python3 -m unittest -v app.tests.test_siwc998_cancel` — exit 1 with 3 failures and 1 error in unchanged SIWC cancellation/store cases. This was not used for Issue #7 acceptance; no SIWC file was modified.
+
+Delivery readback
+- `git push -u origin issue/i7` — exit 0.
+- Remote head after source delivery: 15cd9f9377b093c31d6bda56c47b27755ba97a37.
+- `gh pr create --repo HKLHaoBin/civilization-theatre --base main --head issue/i7 ...` — exit 0.
+- `gh pr view 11 --json ...` — exit 0; URL and head read back as above.
+- No CI, release, device, browser, live provider, Pi SDK, account, or billing acceptance was run or claimed.
+
+Fix/re-review delivery readback
+- Fix source/tests/docs commit: `a24522ae80de87f6917a93d2e77a971d4297daa1`.
+- Receipt delivery commit already present: `9bf2a59e7c99b6ccc323366b366c9cf77be70efb`.
+- `git push -u origin issue/i7` — exit 0; source fix commit is present on the remote branch.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0 at readback; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, remote head `9bf2a59e7c99b6ccc323366b366c9cf77be70efb` including the fix commit.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
+R3 fix/re-review delivery readback
+- Fix source/tests commit: `3d2bbe033a22322198ed522c3c05991b540b7df6`.
+- Stage receipt update is documentation-only; existing untracked worker-stage files remain uncommitted.
+- `git push -u origin issue/i7` — exit 0; source/tests and receipt delivery were pushed on the same branch.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; the r3 delivery note was posted and read back before completion.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL, base/head, OPEN state, and exact remote head were read back after delivery and are recorded in the r3 completion JSON.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
+R4 fix/re-review source delivery readback
+- Fix source/tests commit: `8d9a3c4fe677979596da9313b6604f372fbcedb4`.
+- The source/tests commit contains only `app/actors.py` and `app/tests/test_issue7_contract.py`; prior Issue #7 source and contract surfaces remain unchanged outside this teardown fix.
+- The final receipt update remains documentation-only; existing untracked worker-stage files remain uncommitted.
+- `git push -u origin issue/i7` — exit 0; source/tests commit `8d9a3c4fe677979596da9313b6604f372fbcedb4` was delivered.
+- `git ls-remote origin refs/heads/issue/i7` — exact remote head read back as `8d9a3c4fe677979596da9313b6604f372fbcedb4`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R4 delivery comment URL read back as `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7256021516`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7256021516` — exit 0; exact comment body and URL were read back.
+- `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, and remote head `cddd658d2accb2f222b090a17e8c6081e3e88d0b` were read back. A final documentation-only receipt commit follows this readback.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, or billing acceptance was run or claimed.
+
+R5 fix/re-review checks
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 19 fake/redacted Issue #7 contract tests passed, including adapter ordering, gateway cleanup after an earlier adapter failure, ownership transfer, idempotent close/retry, and original-error preservation.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py` — exit 0.
+- `git diff --check` — exit 0.
+- This stage made no credential, paid, live-service, network, model, browser, device, or database calls.
+
+R5 fix/re-review delivery readback
+- Source/tests/receipt commit: `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- `git push -u origin issue/i7` — exit 0; `git ls-remote origin refs/heads/issue/i7` read back exact remote head `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- `gh pr comment 11 --repo HKLHaoBin/civilization-theatre ...` — exit 0; R5 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11#issuecomment-7256517639`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/11/comments` — exit 0; the exact R5 comment body and URL were read back.
+- `gh api repos/HKLHaoBin/civilization-theatre/pulls/11` and `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json ...` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, base `main`, head `issue/i7`, state `OPEN`, remote head `46b5fd3dc4cbf37cb313471c4873b291ef0e92a6`.
+- No review, self-review, merge, CI, release, device, browser, live provider, account, billing, or database acceptance was run or claimed.
+
+R6 replacement scope and implementation
+- Stage: `i7-fix-r6-r2-20261129`; child session: `local-80bcaf32713ca19f0be824feadf44d069d9cbc13ecd35dd4eb0f3a10edd48e02`.
+- Entry root/branch and both local/remote head were verified as `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, and `c9f529261757c811c57979dfa56599725aefd6a9`. Read `WORKER-HANDOFF.md`, this receipt, and `pr11-review-findings-r6.md` before edits. The earlier R6 stage is not represented as delivered.
+- Preserved all existing untracked worker prompts, logs, and prior completion JSON. No other worktree was modified and no main merge/rebase was performed.
+- Finding 1: `_request()` and worker startup reject a closing/closed host or retired provider ownership. Route capture and ownership retirement use the same worker lock. Shutdown uses only an already-captured worker, preserving graceful scripted shutdown without reopening admission or starting Pi.
+- Finding 2: provider cleanup retains the exact failed router/gateway owner, keeps `cleanup_pending` visible through lease/thread refreshes, and does not mark the host closed until provider/worker cleanup succeeds. Failed worker termination retains the original process reference. Retrying cleanup calls only failed adapters/resources, not successful siblings.
+- Finding 3: direct `_stop()` retires bound ownership before cleanup and is serialized with other stop/close calls. `ProviderRouter.close()` tracks pending adapters and becomes idempotent after success. Both direct stop/close and actual `act()` failure/close regressions cover no double-close; original exception identity and cleanup-error type notes are preserved.
+- Finding 4: a missing journal has size zero for the append check; the first encoded event must fit `max_bytes` before any file/directory write. Exact-fit append, duplicate replay, subsequent bounds, and conflicting replay remain covered.
+- Intended source/tests: `app/actors.py`, `app/provider_adapter.py`, `app/usage_accounting.py`, `app/tests/test_issue7_contract.py`. Documentation: this receipt, `ISSUE7-REAL-SERVICE.md`, and the Issue #7 section of `memory-graph.md`.
+
+R6 replacement permitted checks
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 30 fake/redacted contracts passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 C:/Users/We3q/AppData/Local/hermes/cache/scratch/i7-r6-r2-contract-checks.py` — exit 0. This disposable control harness loaded the baseline's source definitions in memory, exercised all four new regression methods against `c9f529261757c811c57979dfa56599725aefd6a9`, and observed the expected four failing methods (six assertion/subtest failures, zero fixture errors). It then restored the actual candidate definitions: 53 selected contracts passed, followed by 50 deterministic shutdown-race repetitions passed. SQLite connects, sockets, child-process creation, native Credential Manager construction, and the default credential factory were blocked during these test runs.
+- The 53-contract selection is `app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests app.tests.test_siwc1008_settings`. The owned-world integration class and other database/runtime suites were not selected.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/actors.py app/provider_adapter.py app/usage_accounting.py app/tests/test_issue7_contract.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM tests passed, zero failed/skipped.
+- `git diff --check` — exit 0 after restoring `app/actors.py` to the repository's LF serialization; source text was unchanged by that line-ending correction.
+- No real credential values, auth/config secret files, private logs, or databases were read. No provider/model/paid/network/browser/device/database acceptance call was made. GitHub/Git transport is limited to the explicitly requested PR delivery.
+- No self-review, independent review, merge, CI, release, Pi SDK execution, or product acceptance was performed. Prior real-service and end-to-end blockers remain unchanged.
+
+R6 replacement delivery state
+- Source/tests/documentation commit: `b385059520a43836458103d924803be54f3d8a34`; contains only the seven intended files listed above.
+- `git push origin issue/i7` — exit 0. `git ls-remote origin refs/heads/issue/i7` and `gh pr view 11 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` read back the same exact head `b385059520a43836458103d924803be54f3d8a34`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/11`, state `OPEN`, head `issue/i7`, and unchanged base `main` / `9179892d86d6344615e79c684d28ab6949ffa34c`.
+- The exact-base two-dot name/status/stat diff was checked after commit; no base file was deleted. AST comparison verified the 21 non-target ActorHost methods remained identical to the entry candidate; only admission, ownership, stop/close, and pending-state paths changed.
+- All 22 pre-existing untracked worker files were preserved and excluded from the commit. The required R6 replacement completion JSON was still absent before delivery verification.
+- This final receipt update is documentation-only and follows the verified source push. Its final remote/PR head must be read back again, the R6 delivery note posted/read back, and only then may `.worker-stage-i7-fix-r6-r2.json` bind the exact final head. The final head is intentionally not self-referentially embedded in its own commit.
+- Review remains `not-started`; no merge, CI, artifact, device, real provider, or product acceptance is asserted.
+
+Prior completion relay blocker (r1)
+- `HERMES_COMPLETION_RELAY_STAGE_ID` was absent from the stage environment.
+- The required fallback path `D:/Dev/src/civilization-theatre-workers/i7/.worker-stage-i7.json` remains absent.
+- No completion JSON was fabricated or written without the actual stage ID.
+- `HERMES_SESSION_ID` was available as `local-392510cf7c1139f22b8d487a15b5646b42c42066d5ac08bcc246464762ccff30`; the missing stage ID is the only relay-field blocker observed after PR/head readback.
+
+Completion relay stage (r2)
+- Stage: `i7-fix-r2-20261127`.
+- Child session: `local-96a4a081b9c30128ab99a0dab331ff21e1044357257d2078e9edadb1d6380c60`.
+- The r2 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
+
+Completion relay stage (r3)
+- Stage: `i7-fix-r3-20261129`.
+- Child session: `local-784c68ba065b228a1e11c19b21a39d722277a9c78a10764ad5817b46ece5f020`.
+- The r3 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
+
+Completion relay stage (r4)
+- Stage: `i7-fix-r4-20261129`.
+- Child session: `local-5de7cf4b4744b9fa2c41c7ac3ca3c4737b4daf0758f6571eaf34280207792043`.
+- The r4 completion JSON is written only after the final receipt update push and exact remote-head/PR readback.
+
+Blockers and unverified layers
+- Real Credential Manager behavior and authorized credential access remain unverified.
+- Live provider/Pi calls, account authorization, model output, billing/usage confirmation, and duplicate external billing behavior remain unverified.
+- Cross-process crash recovery and end-to-end technical pause acceptance remain unverified.
+- CI, release packaging, browser/device acceptance, and product/world/database acceptance remain unverified.
+- The PR is open for maintainer review; this worker did not self-review or merge.
+
+The completion relay is written only after the final receipt update push and remote-head/PR readback succeed.
+
+
+--- Preserved merged main receipts (I1/I3/I5/I6 integration history) ---
+
+Issue #1 native isolation runtime worker receipt — R1 fix stage
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i1
+- Branch: issue/i1
+- Base HEAD at entry: 3126c4544a33a5561e7785be94a3f699f388a14e
+- Scope: native Windows AppContainer runtime only
+
+Inherited state preserved
+- The inherited .gitignore change native/isolation-runtime/target/ was preserved.
+- The complete inherited native/isolation-runtime tree was inspected before edits.
+- Preserved and left uncommitted: native/isolation-runtime/.probe/cmd.exe, .probe/marker.txt, src/bin/official_probe.rs, and all native/isolation-runtime/target/ outputs.
+- Preserved and left uncommitted: WORKER-HANDOFF.md, WORKER-PROMPT.md, WORKER-STAGE-PROMPT.md, WORKER-STAGE-i1.log, and WORKER-STAGE-i1-r2.log.
+- No reset, clean, delete, overwrite, or history rewrite was used.
+
+Implemented in the staged candidate
+- Ephemeral AppContainer profile/SID creation, token identity verification, and profile cleanup.
+- Canonical workspace/program containment, reparse-component rejection, final-path identity receipts, and hard-link rejection.
+- Trusted path handles held while temporary ACLs are changed and restored.
+- ACL ledger capture/restore, descendant snapshot/removal for inheritable directory grants, explicit AppContainer allow entries, and deny-entry construction that preserves the existing non-AppContainer DACL.
+- Same-workspace ACL mutation serialization with a named mutex, canonical relative-path handling, and hard-link/reparse containment.
+- Outer Job configuration with active-process bound, kill-on-close, unhandled-exception handling, descendant accounting, and cleanup guard.
+- R1 cleanup hardening: mutable ACLs require a captured non-null DACL baseline; abandoned workspace mutex acquisition fails closed; process termination failures propagate and block ACL/profile/custody cleanup until the tree is proven quiescent.
+- Cleanup failures now produce a `failed` receipt and nonzero CLI exit; the handle ledger counts only successful `CloseHandle` calls and reports outstanding handles truthfully.
+- Normal, abnormal, timeout, and inherited-child cleanup receipts with process identity, Job counts, custody state, ACL state, and handle ledger.
+- Native SQLite fixture proving allowed access and denied access from the same restricted AppContainer process identity.
+- Trusted program access-root rejection contract.
+
+Exact validation commands and exits
+- cargo fmt --all -- --check — exit 0
+- cargo check --locked --all-targets — exit 0
+- cargo test --locked --all-targets -- --nocapture — exit 0; 5 focused unit tests and 5 integration tests passed
+- cargo test --locked --release --all-targets -- --nocapture — first parallel run exit 101 on a transient SQLite fixture timeout under concurrent native evidence tests; rerun exit 0 with 5 focused unit tests and 5 integration tests passed
+- cargo test --locked --release --all-targets -- --nocapture --test-threads=1 — exit 0; 5 focused unit tests and 5 integration tests passed
+- git diff --check — exit 0
+
+Staged intended files
+- .gitignore
+- native/isolation-runtime/Cargo.lock
+- native/isolation-runtime/Cargo.toml
+- native/isolation-runtime/README.md
+- native/isolation-runtime/src/bin/sqlite-fixture.rs
+- native/isolation-runtime/src/lib.rs
+- native/isolation-runtime/src/main.rs
+- native/isolation-runtime/tests/runtime_evidence.rs
+- WORKER-RECEIPT.md
+
+Not staged by design
+- Inherited diagnostic source/evidence: native/isolation-runtime/src/bin/official_probe.rs and native/isolation-runtime/.probe/*.
+- All native/isolation-runtime/target/ build outputs.
+- Worker prompts, handoff files, and stage logs.
+
+Blockers and unverified layers
+- Full product acceptance, CI, browser, device, VM, release, and publication acceptance were not run or claimed.
+- No global ACL/firewall/permission changes, credentials, paid calls, product databases, or unrelated services were used.
+- The passing SQLite acceptance fixture denies an outside-workspace database by withholding AppContainer access; the optional explicit --deny CLI path is not used as the acceptance proof.
+- LPAC-specific policy-mode evidence is not claimed; the verified runtime boundary is Windows AppContainer identity.
+- No merge or self-review was performed. The five R1 findings supplied to this stage were addressed with focused unit coverage.
+- The parallel release test run was not stable under concurrent native evidence fixtures; the serial release run passed all 5 unit and 5 integration tests.
+- Completion relay JSON was not written: HERMES_COMPLETION_RELAY_STAGE_ID and HERMES_COMPLETION_RELAY_COMPLETION_FILE were absent, so the required stage_id could not be populated without fabrication. The fallback JSON path remains absent.
+
+External delivery fields are verified separately after commit/push/PR readback and are reported in the final response.
+
+
 Issue #3 contributor implementation receipt — I3 heartbeat renewal and 90-day reopen
 
 Worktree
@@ -309,3 +807,366 @@ R8 external delivery
   history; its final remote head is written to the relay JSON only after the
   follow-up push and readback.
 - Review status: not-started; no merge or self-review was performed.
+Issue #5 material-chain worker receipt — implementation stage
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i5
+- Branch: issue/i5
+- Base HEAD at entry: d61844164ea34eb42dc5b99c7cb72ef1d97c6b3a
+- Scope: synthetic research/manufacture/material transport/march/supply/ration/battle chain
+
+Implemented
+- Added app/material_chain.py as a pure scenario/effect composition layer. It owns no WorldStore, queue, ledger, receipt, or adjudication state.
+- Added app/tests/test_issue5_cross_chain_v1.py with one deterministic cross-chain scenario, shortage and compound rollback checks, project interruption checks, material/grain conservation checks, causal receipt/task checks, and a compile-only registered-effect boundary check.
+- The synthetic declaration combines existing staged-project, economy, material transport, and standing-army contracts without adding a parallel authority. It intentionally treats supply loss as military ration attrition; material cargo loss/interception/cancellation remains undefined in this version and material_ledger.lost stays zero.
+- Raised the bounded lifecycle live-material ceiling from 16 MiB to 64 MiB so the existing immutable geography plus simultaneous economy/project/military state can coexist in one bounded mutation. The ceiling remains finite; no unbounded allocation path was added.
+
+Exact validation commands and exits
+- python -m compileall -q app/material_chain.py app/tests/test_issue5_cross_chain_v1.py app/coordinator_scheduler.py — exit 0
+- python -m unittest -v app.tests.test_issue5_cross_chain_v1 — final rerun exit 0; 4 tests passed in 60.133 seconds. One earlier suite attempt exited 1 on EXECUTION_STORAGE_BUSY during initialization while unrelated long-lived Hermes processes contended for the shared execution/storage budget; the isolated interruption test and the final rerun passed.
+- python -m unittest -v app.tests.test_issue5_cross_chain_v1.CrossChainTests.test_research_manufacture_transport_march_supply_ration_battle — exit 0; 1 test passed in 28.462 seconds
+- python -m unittest -v app.tests.test_production_loop_v1 app.tests.test_material_transport_v1 app.tests.test_military_v1 — timed out with exit 124 after 600 seconds; the command is not a full-suite pass
+- python -m unittest -v app.tests.test_production_loop_v1.ProductionLoopTests.test_A_real_preview_atomic_reservation_replay app.tests.test_production_loop_v1.ProductionLoopTests.test_B_due_once_reopen_replay_and_labor_release app.tests.test_production_loop_v1.ProductionLoopTests.test_B_real_ninety_day_hold_resume_once — exit 0; 3 tests passed in 23.082 seconds
+- python -m unittest -v app.tests.test_material_transport_v1.MaterialTransportTests.test_actual_produced_output_transport_and_destination_production app.tests.test_material_transport_v1.MaterialTransportTests.test_original_due_full_node_retries_and_tampering_fail_closed app.tests.test_material_transport_v1.MaterialTransportTests.test_material_real_contact_fault_rolls_back_cohort_and_clock — exit 0; 3 tests passed in 43.085 seconds
+- python -m unittest -v app.tests.test_military_v1.MilitaryVerticalTests.test_march_exact_arrival_same_time_independent_person_and_no_double_defense app.tests.test_military_v1.MilitaryVerticalTests.test_no_grain_blocks_action_then_clock_causes_real_attrition app.tests.test_military_v1.MilitaryVerticalTests.test_legal_battle_controls_real_warehouses_and_denies_old_owner — exit 0; 3 tests passed in 46.501 seconds
+- python -m unittest -v app.tests.test_staged_projects1067.StagedProjects1067Tests.test_two_stage_due_knowledge_then_actual_manufacture_and_cas_replay app.tests.test_staged_projects1067.StagedProjects1067Tests.test_explicit_interrupt_releases_only_tools_and_future_commitments app.tests.test_staged_projects1067.StagedProjects1067Tests.test_future_90_day_horizon_reopen_same_node_and_continue_original_world — exit 1; all three registered staged-project cases reached EXECUTION_STORAGE_BUSY
+- python -m unittest -v app.tests.test_registered_production_runtime_v1.RegisteredProductionRuntimeTests.test_registered_propose_production_closes_and_replays — exit 1; existing registered runtime reached EXECUTION_STORAGE_BUSY
+- git diff --check — exit 0 after restoring the tracked LF line ending of coordinator_scheduler.py
+
+Assumptions and integration blockers
+- The synthetic fixture removes the optional p04 event-wakeup declaration and trims unused fuel/timber fields to stay within the existing bounded geography/value accounting; the repository's existing p04/v1 fixtures are unchanged.
+- I3 research/knowledge authority is the existing staged-project knowledge ledger. I6 military authority is the existing military state, ration clock, position checks, and battle validator. No duplicate state or direct snapshot mutation was introduced.
+- Ordinary production and material shipment retain their existing semantics: no owner-travel cancellation producer. Project stages alone have explicit interruption and tool release.
+- Full registered mixed-authority execution is unverified because the existing Coordinator/ActorHost path returns EXECUTION_STORAGE_BUSY in this environment. No registered success, CI, device, browser, model, network, or native-runtime acceptance is claimed for I5.
+- Two existing unregistered marker regressions still return ACTOR_RECOVERY_UNPROVEN where their baseline tests expect UNSUPPORTED: test_A_invalid_marker_failclosed_before_any_child and test_material_marker_refuses_before_any_child. They are outside the I5 implementation and were not changed.
+- No merge or self-review was performed. GitHub had no PR #15 (or #14) before creation, so the linked PR was created as PR #14; this is the actual GitHub-assigned number and was not normalized.
+- Verified PR delivery: https://github.com/HKLHaoBin/civilization-theatre/pull/14, open, base main, head issue/i5, remote head b6e52b8e1148db6e52c8eb82adbb8407f953b469.
+
+Intended I5 files
+- app/material_chain.py
+- app/tests/test_issue5_cross_chain_v1.py
+- app/coordinator_scheduler.py
+- WORKER-RECEIPT.md
+
+Issue #5 integration-fix worker receipt — R1
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i5
+- Branch: issue/i5
+- Required integrated base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- Candidate head before integration: 030e0fc57cd7c877f683d6e880030c3ac64a8018
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/14
+- Stage: i5-fix-integration-r1-20261129
+- Child session: local-64d728c535a110b4440d73565418e095e01ae332ad1f257427e6b33ebeee5826
+- Independent findings: C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr14-review-findings-r1.md
+
+Integration and conflict resolution
+- Verified the worktree root, branch, status, candidate head, and exact d982 base before the merge.
+- Ran `git merge --no-ff --no-edit d982ac578113fc9bb74dbdd6422db5831068d5a2` — exit 1 because the historical WORKER-RECEIPT.md had one content conflict; no source conflict occurred in the I3 or I5 implementation files.
+- Resolved the receipt conflict by retaining the historical I1, I3, and I5 sections and appending this integration-stage record. No source feature was selected away.
+- Preserved I3's `_StorageRetryStopped` heartbeat-only path in app/actor_execution.py. A stop during EXECUTION_STORAGE_BUSY retry backoff now exits the maintenance loop cleanly instead of recording execution failure; the restored app/tests/test_issue3_heartbeat_reopen.py regression test remains present.
+- Preserved I3's CoordinatorAttempt maintenance behavior in app/coordinator_execution.py and the named Coordinator run/resume methods and server routes in app/server.py.
+- Preserved ProductSession.run()/resume() and product_cli run/resume subcommands in app/product_cli.py as public contracts; they continue through the existing Coordinator/world/actor path.
+- Preserved the I5 cross-chain implementation in app/material_chain.py, app/tests/test_issue5_cross_chain_v1.py, and the finite 64 MiB app/coordinator_scheduler.py lifecycle bound.
+- Added app/tests/test_issue5_i3_compatibility.py with focused stop-during-backoff, ProductSession run/resume, and product_cli run/resume compatibility coverage. The ProductSession/CLI tests use fakes and do not initialize a product world.
+
+Validation commands and exits for this integration stage
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m py_compile app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_issue5_i3_compatibility.py app/material_chain.py app/tests/test_issue5_cross_chain_v1.py app/coordinator_scheduler.py — exit 0
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_issue3_heartbeat_reopen app.tests.test_issue5_i3_compatibility app.tests.test_issue5_cross_chain_v1 — exit 0; 11 tests passed in 51.659 seconds
+- git diff --check — exit 0 after resolving the receipt conflict and staging the intended files
+
+Unverified layers and blockers for this integration stage
+- Independent review found the two blocking regressions; no independent re-review or self-review was performed after this fix. Review status remains not-started.
+- No merge to main, CI, device, browser, VM, release, native rebuild, model, paid, credential, or live service acceptance was run or claimed.
+- ProductSession/CLI compatibility was verified with focused public-surface fakes, not a real product-world initialization or registered scheduler run.
+- The existing I5 registered mixed-authority execution remains unverified because the prior implementation receipt records EXECUTION_STORAGE_BUSY in the registered Coordinator/ActorHost path; no broad suite was substituted for that missing acceptance.
+- Existing out-of-scope marker regressions and other prior I5 blockers remain unchanged.
+- Local focused cross-chain tests use temporary local SQLite fixtures only; no external database or network service was used.
+
+Intended files in this integration commit
+- app/actor_execution.py
+- app/coordinator_execution.py
+- app/product_cli.py
+- app/server.py
+- app/tests/test_issue3_heartbeat_reopen.py
+- app/tests/test_issue5_i3_compatibility.py
+- app/material_chain.py
+- app/tests/test_issue5_cross_chain_v1.py
+- app/coordinator_scheduler.py
+- WORKER-RECEIPT.md
+
+External delivery for the integrated candidate
+- `git push origin issue/i5` — exit 0; remote advanced `030e0fc..215f998`.
+- `git ls-remote origin refs/heads/issue/i5` — returned `215f9988e3a24cec71787d2f333ac3869d5badf8`.
+- `gh pr edit 14 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr14-body-integration-r1.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/14`.
+- `gh pr view 14 -R HKLHaoBin/civilization-theatre` readback — PR 14 open, base `main`, head `issue/i5`, head SHA `215f9988e3a24cec71787d2f333ac3869d5badf8`, mergeable `MERGEABLE`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/14`.
+- No merge or self-review was performed.
+
+The required stage JSON is written only after the final receipt commit is pushed and its remote head and PR URL are read back.
+
+Issue #6 crisis response, death, and succession — contributor implementation receipt
+
+Stage
+- Relay stage: i6-fix-r5-20261129
+- Child session: local-e1b0d4b67ca1b548b202332beabe1d05ff158f024a2040841bf2b1c61f3e41ba
+- Worktree: D:/Dev/src/civilization-theatre-workers/i6
+- Branch: issue/i6
+- Base/head at R5 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / c45fea50e3720f68daa189367d01cdc6e71f1fad
+- Candidate head read back before the R5 edit: c45fea50e3720f68daa189367d01cdc6e71f1fad.
+- PR base/head read back at R5 entry: d982ac578113fc9bb74dbdd6422db5831068d5a2 / c45fea50e3720f68daa189367d01cdc6e71f1fad
+- Dependency boundary: merged I1 native isolation runtime; I4/I5 soft seams were not used as authorities.
+
+Implemented
+- Added an explicit opt-in p10 crisis episode contract with bounded schema validation, fixed country identity, deterministic rule digest, bounded stimuli, delivery visibility, and outcome vocabulary.
+- Added fresh 4-, 5-, and 6-country crisis scenario packs under app/data/scenarios/.
+- Added durable crisis metadata for delayed messages, commands, responses, transport/provider failures, public artifacts, inheritances, transitions, death cleanup, country extinction, and cause references.
+- Kept message/response text in the private payload spine; public snapshots expose only redacted metadata and content digests.
+- Added crisis message, crisis command, and crisis response actions. Existing send/command actions use the crisis transport only when the episode is explicitly enabled.
+- Preserved same-country king command authorization; cross-country requests remain messages followed by local independent decisions.
+- Added fixed-route delayed delivery, delivery refusal, accepted/refused/unknown/concealed/uncertain response outcomes, public artifact creation, and inheritance delivery only through public artifacts.
+- Connected crisis cleanup to the existing P09 death/vacancy path and crisis inheritance to the existing durable succession commit path.
+- Added provider failure recording at the adjudication failure boundary and transport failure records at crisis delivery refusal.
+- Extended domain-rejection action bindings for the new crisis actions without changing legacy p04/v1 behavior.
+- Added actor fallback choices for independent responses to crisis messages.
+- Added deterministic, privacy, authority, death/extinction, inheritance, and 4/5/6-country scenario tests.
+
+R1 fixes
+- Death cleanup now terminally cancels unresolved crisis messages and commands, removes pending delivery/timeout nodes, rejects later responses, and marks the legacy command non-deliverable.
+- Delivered crisis messages now schedule a deterministic simulated-clock decision-timeout node; unanswered messages become unknown at the deadline and late responses cannot replace that terminal outcome.
+- crisis_respond is guarded at state validation, adjudication compilation, and effect-application boundaries when the opt-in crisis episode is absent; legacy p04/v1 remains unsupported cleanly instead of raising KeyError.
+- Valid succession appointment now recomputes public country_status at the committed revision and records restoration from extinct to active when an office is restored.
+- Added four focused redacted regressions covering death cancellation, timeout/late response, non-opt-in rejection, and succession status restoration.
+
+R2 fixes
+- Succession inheritance now keeps the newly introduced successor's private message map empty at the P09 introduction revision; public artifact references, inheritance records, public transition visibility, and country_status restoration remain in the canonical crisis ledger.
+- Scripted actor fallback now consumes a redacted crisis-response-deliverability flag derived from the current crisis ledger and skips every crisis/command response path for cancelled, timed-out/unknown, dead, terminal, already-responded, or otherwise non-deliverable messages.
+- Provider/custom failure codes are collapsed to the bounded public category PROVIDER_FAILURE before recording; raw provider tokens, prompts, exception details, and arbitrary provider codes do not enter public crisis state.
+- Added focused redacted regressions for empty successor private maps/public inheritance, terminal crisis-message deliverability, fallback suppression, and provider-failure redaction.
+
+R3 fixes
+- Restored the I3 heartbeat-only storage-backoff stop sentinel and post-backoff check in actor execution; finish/cancel during EXECUTION_STORAGE_BUSY backoff now exits cleanly without recording a false failure.
+- Restored equivalent CoordinatorAttempt heartbeat stop handling, including idempotent start/lifecycle locking, so coordinator finish during storage backoff does not invoke failure/cancel children.
+- Restored the d982 p04/v1 ProductSession.run()/resume() worker-wait contract, product CLI run/resume commands, and Coordinator/API run/resume delegation.
+- Added focused fake/redacted R3 regressions covering succession public-artifact inheritance with an empty successor map, king/finance/marshal fallback suppression, bounded provider failure projection, actor/coordinator stop sentinels, and ProductSession/CLI run/resume compatibility.
+
+R4 fixes
+- Public adjudication traces now copy crisis_message, crisis_command, and crisis_respond effects into redacted metadata with stable text_sha256 digests; private decision/history storage and internal execution remain unchanged, and Coordinator/API state receives only the redacted trace.
+- Applied one shared crisis opt-in guard at world validation, effect compilation, direct application, and crisis transport boundaries for all three crisis actions. Legacy p04/v1 actions remain unchanged; non-opt-in crisis actions reject as UNSUPPORTED before durable intent staging and do not become an adjudication technical pause.
+- Added send/command to the stable TARGET_NOT_ALIVE and INVALID_TARGET domain-rejection bindings used by opt-in crisis rerouting, preserving registered activation rejection receipts for dead and self targets.
+- Restored the full d982 I3 heartbeat/reopen regression file, including original-permit early retry, post-backoff deadline/no-redispatch, clean stop/join, exact 90-day pause, cold reopen identity, and continuation beyond horizon. The legacy fixture refreshes the checked-in geography source digest without weakening its assertions.
+- Added focused redacted R4 coverage for public trace boundaries, non-opt-in validation/compile/apply/staging/commit behavior, and registered target-error rejection projection.
+
+R5 fix
+- Adjudicator.resolve() now identifies a decision containing a non-opt-in crisis guard and re-raises that guard's UNSUPPORTED rejection instead of converting it to ADJUDICATION_UNSUPPORTED or technical_pause(). The existing conversion remains active for ordinary unsupported adjudication effects and real provider failures.
+- Added app/tests/test_i6_fix_r5.py coverage for crisis_message, crisis_command, and crisis_respond on a corrected legacy p04/v1 scenario. Each action returns UNSUPPORTED and leaves the world running without a technical diagnostic.
+
+Exact R5 validation commands and exits
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_issue3_heartbeat_reopen -q — exit 0; 28 tests passed.
+- python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- git diff --check — exit 0.
+- Deterministic preservation probe — ordinary unsupported returned ADJUDICATION_UNSUPPORTED with technical_paused; provider failure returned ADJUDICATION_FAILED with technical_paused.
+
+Exact validation commands and exits
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_issue3_heartbeat_reopen -q — exit 0; 27 tests passed.
+- python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- ruff check app/tests/test_i6_fix_r4.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- git diff --check — exit 0.
+- python3 -m unittest app.tests.test_crisis -q — exit 0; 12 tests passed.
+- python3 -m unittest app.tests.test_crisis app.tests.test_i6_fix_r3 -q — exit 0; 19 tests passed.
+- python3 -m py_compile app/world.py app/adjudication.py app/crisis.py app/scenario.py app/actors.py app/coordinator_scheduler.py app/tests/test_crisis.py — exit 0.
+- python3 -m py_compile app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_i6_fix_r3.py — exit 0.
+- ruff check app/tests/test_crisis.py — exit 0.
+- ruff check app/tests/test_i6_fix_r3.py — exit 0.
+- git diff --check — exit 0.
+- python3 -m compileall -q app — timed out at 300 seconds; exit 124. This was not used as a focused acceptance result; modified modules passed py_compile.
+
+Existing-suite results and blockers
+- python3 -m unittest app.tests.test_scenario app.tests.test_world — exit 1. The checkout lacks app/evidence/p011-prepared-scenarios/iron-4.json, iron-5.json, and iron-6.json plus other baseline evidence; world initialization also reports the pre-existing scenario/geography source-digest mismatch. No crisis test failure was inferred from this run.
+- python3 -m unittest app.tests.test_lifecycle_product1087 -q — exit 1 under the configured Python 3.14.9 because the suite's Python-version-sensitive AST marker expects an older ast.dump shape (`keywords=[]`). The available Python 3.10.6 interpreter cannot import the current tree because coordinator startup fails at the pre-existing `SQLITE_BUSY` consumer-capture key. Full P09 product coverage is therefore unverified locally.
+- ruff check app/world.py app/adjudication.py — exit 1 on the existing codebase lint baseline (196 findings in this run, including import/order, broad-exception, and dict-constructor findings). The focused regression file passes.
+- Existing baseline scenario/P09 evidence and Python-version-sensitive suite blockers from the implementation stage remain unverified; no new claim is made for those layers.
+- python3 -m unittest app.tests.test_adjudication -q — exit 1; 13 setup errors from the pre-existing default iron-4 geography SOURCE_DRIFT digest mismatch; no R5 assertion failure was reached.
+- No application live provider, model, browser, device, VM, CI, paid call, external database, or release packaging action was run.
+- No review, self-review, merge, force-push, or history rewrite was performed.
+
+Assumptions and compatibility boundaries
+- Crisis behavior is opt-in only through crisis_episode; scenarios without it retain the existing public state shape and legacy p04/v1 behavior.
+- Crisis scenarios require explicit schema 2/3 country definitions plus p04-event-wakeup-v2-lifecycle and p09-lifecycle-v1.
+- Existing P09 death, vacancy, succession, CAS, snapshots, event queue, window, actor-private, provider, and native isolation boundaries remain authoritative.
+- I4/I5 soft contracts are not treated as world-fact authorities.
+- Inheritance carries only durable public artifact references and public transition records; no private session, raw command, secret, or successor message-map append is used for former-office artifacts.
+- Existing baseline evidence/hash/toolchain blockers remain open and are not replaced with fabricated success.
+
+Intended files
+- app/world.py
+- app/actors.py
+- app/adjudication.py
+- app/actor_execution.py
+- app/coordinator_execution.py
+- app/product_cli.py
+- app/server.py
+- app/tests/test_crisis.py
+- app/tests/test_i6_fix_r3.py
+- app/coordinator_scheduler.py
+- app/tests/test_i6_fix_r4.py
+- app/tests/test_i6_fix_r5.py
+- app/tests/test_issue3_heartbeat_reopen.py
+- WORKER-RECEIPT.md
+
+Not staged by design
+- WORKER-PROMPT-R1.md
+- WORKER-FIX-PROMPT-R1.md
+- WORKER-FIX-PROMPT-R2.md
+- WORKER-STAGE-i6-r1.log
+- WORKER-STAGE-i6-fix-r1.log
+- WORKER-STAGE-i6-fix-r2.log
+- WORKER-STAGE-i6-fix-r3.log
+- .worker-stage-i6-fix-r3.json
+- .worker-stage-i6-fix-r4.json
+- WORKER-FIX-PROMPT-R4.md
+- WORKER-STAGE-i6-fix-r4.log
+- WORKER-FIX-PROMPT-R5.md
+- WORKER-STAGE-i6-fix-r5.log
+- .worker-stage-i6-fix-r5.json
+- .worker-stage-i6-r1.json
+- .worker-stage-i6-fix-r2.json
+- Any cache, scratch, credential, environment, database, or build output.
+
+External delivery
+- Initial implementation commit and PR #15 remain the parent delivery recorded above.
+- R1 fix commit: 2590f39c1d2522e5972bea01710972ddf042ff89.
+- R2 fix commit: 78905e4cdd0874a0bd731576ce5349db2eaf248f.
+- `git ls-remote origin refs/heads/issue/i6` read back the exact R2 source/test head as 78905e4cdd0874a0bd731576ce5349db2eaf248f.
+- PR URL read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15.
+- PR R2 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7261839737.
+- R3 source/test commit: be9360fa773b5db151c5926b9b6e5d03ef48759b.
+- R3 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7262552070.
+- R4 source/test commit: ce3e3936c86f08fe84b08aea118cbc62cf97ae01.
+- R4 delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7263520459.
+- R5 fix source/test/receipt commit: 056d4453e805324ef4dff85733aa4a92efb8a7f1.
+- `git ls-remote origin refs/heads/issue/i6` read back the exact R5 functional head as 056d4453e805324ef4dff85733aa4a92efb8a7f1.
+- R5 PR delivery comment read back: https://github.com/HKLHaoBin/civilization-theatre/pull/15#issuecomment-7264313954.
+- PR #15 URL and base/head read back after delivery: https://github.com/HKLHaoBin/civilization-theatre/pull/15; d982ac578113fc9bb74dbdd6422db5831068d5a2 / 056d4453e805324ef4dff85733aa4a92efb8a7f1.
+- The final receipt-only remote head is written to `.worker-stage-i6-fix-r4.json` only after its own exact remote readback; no value is inferred here.
+- No merge, approval, self-review, force-push, or history rewrite was performed.
+- Completion relay JSON is written only after verified delivery; no fabricated receipt values are used.
+
+Issue #6 integration-only worker receipt — integrate current main R1
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i6
+- Branch: issue/i6
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/15
+- Stage: i6-integrate-main-r1-20261129
+- Child session: local-9e1078d56c41de6e1954a1bee3e8e8a1e8ad091aa2d6e00e5e5e6832f41c8ba4
+- Previous reviewed base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- Integration base fetched from origin/main: b58a15ec1c0f74d0fc8ae07871e48d49b71f2774
+- issue/i6 head before integration: 437a0287f3b3b4926439c804f23ad3370495928e
+
+Integration and conflict resolution
+- Verified the worktree root, branch, status, and exact pre-merge issue/i6 head before changing tracked files. Twenty-one existing untracked worker prompts, logs, stage receipts, and acceptance artifacts were left in place.
+- Ran `git fetch origin refs/heads/main:refs/remotes/origin/main` — exit 0; `origin/main` read back as `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, and `origin/issue/i6` read back as `437a0287f3b3b4926439c804f23ad3370495928e`.
+- Ran `git merge --no-edit refs/remotes/origin/main` — the merge stopped only for content conflicts in `WORKER-RECEIPT.md` and add/add conflicts in `app/tests/test_issue3_heartbeat_reopen.py`. The I5 material-chain files and I6 implementation files auto-merged without source conflict.
+- Resolved `WORKER-RECEIPT.md` by retaining the complete I1, I3, and I5 receipt history from the fetched main side, the complete I6 R1–R5 receipt history from issue/i6, and this integration record. No receipt history or implementation contract was discarded.
+- Resolved `app/tests/test_issue3_heartbeat_reopen.py` by retaining the I6 geography-digest refresh required by the exact 90-day reopen regression and the compatible import set. The I3 heartbeat/reopen assertions and main-side test body remain present.
+- Preserved the I6 crisis source/tests, I3 heartbeat/ProductSession/CLI compatibility, I5 `material_chain.py` and cross-chain tests, the finite lifecycle bound, and all pre-existing untracked worker artifacts. No reset, clean, force-push, commit drop, or history rewrite was used.
+
+Validation commands and exits
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m py_compile app/world.py app/actors.py app/adjudication.py app/crisis.py app/scenario.py app/actor_execution.py app/coordinator_execution.py app/coordinator_scheduler.py app/product_cli.py app/server.py app/material_chain.py app/tests/test_crisis.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_issue5_i3_compatibility.py app/tests/test_issue5_cross_chain_v1.py — exit 0.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_issue3_heartbeat_reopen app.tests.test_issue5_i3_compatibility app.tests.test_issue5_cross_chain_v1 — first post-merge run exit 1 with four I5 SOURCE_DRIFT fixture-setup errors; after the test-only digest refresh below, the final rerun exit 0; 35 tests passed in 47.317 seconds.
+- git diff --check — exit 0.
+- The I5 synthetic test fixture now binds each temporary scenario to the checked-out `app/data/geography.json` bytes before `WorldStore.initialize()`. This preserves the strict production SOURCE_DRIFT check without changing I5 production contracts or weakening the assertions.
+
+Unverified layers and blockers
+- No independent review or self-review was performed; review status remains not-started.
+- PR #15 was not merged by this worker. CI, browser, device, VM, release, native rebuild, model, paid, credential, and live-service acceptance remain outside this stage.
+- Existing baseline blockers recorded in the preserved I1/I3/I5/I6 receipt history remain unchanged unless a post-resolution command explicitly verifies otherwise.
+
+External delivery
+- Integration merge commit: `7d71ef3411351017f3f1fbe0917018e21b8b03cf`, with parents `437a0287f3b3b4926439c804f23ad3370495928e` and `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`.
+- `git push origin issue/i6` — exit 0; remote advanced `437a028..7d71ef3`.
+- `git ls-remote origin refs/heads/issue/i6` — returned `7d71ef3411351017f3f1fbe0917018e21b8b03cf`.
+- `gh pr edit 15 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-body-integration-r1.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- `gh pr view 15 -R HKLHaoBin/civilization-theatre` readback after the integration push — PR 15 open, base `main` at `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, head `issue/i6` at `7d71ef3411351017f3f1fbe0917018e21b8b03cf`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- The receipt-only follow-up commit carrying this final delivery record is pushed separately; its final remote head is read back before the relay JSON is written.
+
+The required stage JSON is written only after the final remote head, PR URL, and mergeability are independently read back; no receipt value is inferred.
+
+Issue #6 post-integration privacy fix/re-review stage — R6
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i6
+- Branch: issue/i6
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/15
+- Stage: i6-fix-r6-20261129
+- Child session: local-7da211a8e0d9ae485de00bdf595b9dec06a4107005f02c5b2ae9dc955ac3166d
+- Candidate head before this fix: 7dcc001d3ce9ce85fa61ebf4c71918380f0c1710
+- Integrated base preserved: b58a15ec1c0f74d0fc8ae07871e48d49b71f2774
+- Independent finding: C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-review-findings-r6.md
+
+Finding and constrained fix
+- The remaining finding was that opt-in crisis rerouting sent ordinary `send` and `command` effects through crisis transport while `_public_trace_effect` left their raw `text` in public causality.
+- `_public_trace_effect` now accepts the snapshot's crisis opt-in state and redacts rerouted `send` and `command` text to the existing stable `text_sha256` metadata. Explicit crisis actions retain the existing redaction, and legacy non-opt-in `send`/`command` trace behavior remains unchanged.
+- `Adjudicator.trace()` now applies that opt-in-aware projection to both recorded decisions and committed effects. `Coordinator.snapshot()` continues to expose only the adjudicator trace, so its public causality snapshot receives the same redaction.
+- Added `app/tests/test_i6_fix_r6.py` with fake trace rows covering both rerouted actions, stable digests, raw-text absence from `Adjudicator.trace()`, and raw-text absence from the Coordinator public snapshot.
+- Preserved the merged I5 cross-chain implementation and tests, the I3 heartbeat/reopen and ProductSession/CLI contracts, and all prior I6 crisis contracts.
+
+Validation commands and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_i6_fix_r6` — exit 0; 1 test passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m unittest -v app.tests.test_crisis app.tests.test_i6_fix_r3 app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_i6_fix_r6 app.tests.test_issue3_heartbeat_reopen app.tests.test_issue5_i3_compatibility app.tests.test_issue5_cross_chain_v1` — exit 0; 36 tests passed in 48.778 seconds.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -m py_compile app/adjudication.py app/world.py app/crisis.py app/server.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_i6_fix_r6.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_issue5_i3_compatibility.py app/tests/test_issue5_cross_chain_v1.py app/material_chain.py app/coordinator_scheduler.py` — exit 0.
+- `git diff --check` — exit 0.
+
+Intended files in the R6 source/test/receipt delivery
+- app/adjudication.py
+- app/tests/test_i6_fix_r6.py
+- WORKER-RECEIPT.md
+
+Unverified layers and blockers
+- No independent review or self-review was performed; review status remains not-started.
+- No merge, CI, browser, device, VM, release, native rebuild, model, paid, credential, live provider, or external database acceptance was run or claimed.
+- Existing baseline blockers recorded in the preserved I1/I3/I5/I6 receipt history remain unchanged.
+
+External delivery
+- R6 source/test/receipt commit: `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`.
+- `git push origin issue/i6` — exit 0; remote advanced `7dcc001..dcd3dbb`.
+- `git ls-remote origin refs/heads/issue/i6` — returned `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`.
+- `gh pr edit 15 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-body-fix-r6.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- `gh pr view 15 -R HKLHaoBin/civilization-theatre` readback after the R6 push/body update — PR 15 open, base `main` at `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, head `issue/i6` at `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- This final receipt update is delivered in a follow-up receipt commit; its remote head is read back again before the required stage JSON is written.
+- No merge or self-review was performed.
+
+Issue #2 integration-only worker receipt — integrate current main R1
+
+Stage
+- Worktree: D:/Dev/src/civilization-theatre-workers/i2
+- Branch: issue/i2
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Relay stage: i2-integrate-main-r1-20261129
+- Child session: local-a78a1def422739680fffad3ded61c6bb25a5dc1cec05105879600af97dc3ef9a
+- Reviewed base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- issue/i2 head before integration: 39c81fd34d0083d30453c6720aea39589ff743b7
+- Integration base fetched from origin/main: 47b8ee987a2fc788ab244c877631e4e718e9869c
+
+Integration and conflict resolution
+- Verified the requested worktree root, branch, pre-merge head, and untracked worker artifacts before changing tracked files.
+- Ran `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` — exit 0; origin/main read back as `47b8ee987a2fc788ab244c877631e4e718e9869c`, and origin/issue/i2 read back as `39c81fd34d0083d30453c6720aea39589ff743b7`.
+- Ran `git merge --no-edit origin/main` — the merge stopped only for content conflicts in `WORKER-RECEIPT.md`, `app/tests/test_issue3_heartbeat_reopen.py`, and `app/world.py`; the I5/I6/I7 source, tests, scenarios, and contracts auto-merged.
+- Resolved `WORKER-RECEIPT.md` by retaining the complete I2 receipt history and the fetched I5/I6/I7 receipt histories; no stage record was dropped.
+- Resolved `app/world.py` by retaining I2 live-ledger prepayment in `_public()` while adding the main-side crisis public projection and excluding the redacted crisis overlay from dynamic-state persistence.
+- Resolved `app/tests/test_issue3_heartbeat_reopen.py` by retaining the I3 stop sentinel and patch-based race regression, and using the canonical geography source digest so CRLF checkout bytes do not create false SOURCE_DRIFT.
+- Preserved the main-side finite 64 MiB production lifecycle cap. The I2 poison/split regressions retain their former 16 MiB bounded fixture through a scoped test-only class-cap patch; production behavior is not reduced.
+- Preserved all existing untracked worker prompts, logs, relay JSON files, and acceptance artifacts; no reset, clean, stash, force-push, commit drop, or history rewrite was used.
+
+Validation commands and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_i2_cold_import` — exit 0; 23 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_disease` — exit 0; 14 tests passed.
+- `python3 -B -m py_compile` for the merged I2/I3/I5/I6/I7 source and focused test modules — exit 0.
+- `git diff --cached --check` — exit 0 before the integration receipt append; it is rerun after staging this receipt.
+
+Unverified layers and blockers
+- Independent final review remains not-started; this worker did not self-review or merge PR #16.
+- No CI, native rebuild, VM, browser, device, release, model, paid, credential, live-service, external database, or destructive operation was run or claimed.
+- The merge commit and final remote head are recorded only after commit, push, PR readback, and exact-head verification.

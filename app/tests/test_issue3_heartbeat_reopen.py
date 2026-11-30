@@ -1,14 +1,15 @@
 """I3 heartbeat and horizon-reopen contracts; local SQLite only."""
-from pathlib import Path
-from unittest import TestCase
-from unittest.mock import patch
 import json
 import tempfile
 import threading
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
 
 from app.actor_execution import (_StorageRetryStopped, ActorRunError, Attempt,
                                  ExecutionPolicy, storage_retry)
 from app.coordinator_execution import CoordinatorAttempt, CoordinatorPermit
+from app.scenario import source_digest
 from app.world import DAY, WorldError, WorldStore
 
 SCRATCH = Path('C:/Users/We3q/AppData/Local/hermes/cache/scratch')
@@ -221,6 +222,8 @@ class Issue3HeartbeatReopenTests(TestCase):
                        ['place-3', 'place-65'], ['place-37', 'place-80']],
             )
             scenario = root / 'scenario.json'
+            legacy['geography_sha256'] = source_digest(
+                (Path(__file__).parents[1] / 'data/geography.json').read_bytes())
             scenario.write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
             path = root / 'world.sqlite'
             world = WorldStore(path, scenario_path=scenario)

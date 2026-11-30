@@ -80,16 +80,19 @@ class I2ColdImportTests(unittest.TestCase):
         self.assertEqual(world.snapshot(), initial)
 
     def test_live_account_poison_refuses_sibling_and_renewal(self):
-        ledger = _LifecycleLiveLedger()
         limit = 16 * 1024 * 1024
-        lease = ledger.hold(limit - 1024, 'i2-under-cap')
-        self.assertEqual(lease.charge, limit - 512)
-        with self.assertRaises(_LifecycleLiveLimit):
-            ledger.hold(2048, 'i2-over-cap')
-        self.assertTrue(ledger.failed)
-        for role in ('i2-sibling', 'i2-renewal'):
+        # I2's poison/refusal regression uses the former bounded fixture cap;
+        # I5 raises the production cap while keeping this ledger contract.
+        with patch.object(_LifecycleLiveLedger, 'LIMIT', limit):
+            ledger = _LifecycleLiveLedger()
+            lease = ledger.hold(limit - 1024, 'i2-under-cap')
+            self.assertEqual(lease.charge, limit - 512)
             with self.assertRaises(_LifecycleLiveLimit):
-                ledger.hold(1, role)
+                ledger.hold(2048, 'i2-over-cap')
+            self.assertTrue(ledger.failed)
+            for role in ('i2-sibling', 'i2-renewal'):
+                with self.assertRaises(_LifecycleLiveLimit):
+                    ledger.hold(1, role)
 
     def test_four_country_cold_open_readback_and_world_identity(self):
         scenario_path = self.base / 'iron-4.json'
@@ -407,9 +410,10 @@ class I2ColdImportTests(unittest.TestCase):
         raw = '{"_geography":{}' + ''.join(f',"member-{i}":0' for i in range(60000)) + '}'
         self.assertLess(len(raw.encode('utf-8')), 1024 * 1024)
         owner = None
-        with self.assertRaises(_LifecycleLiveLimit):
-            with scheduler._lifecycle_operation_scope() as owner:
-                world_module._lc_split_top_field(raw, '_geography')
+        with patch.object(_LifecycleLiveLedger, 'LIMIT', 16 * 1024 * 1024):
+            with self.assertRaises(_LifecycleLiveLimit):
+                with scheduler._lifecycle_operation_scope() as owner:
+                    world_module._lc_split_top_field(raw, '_geography')
         assert owner is not None
         self.assertTrue(owner.failed)
         self.assertTrue(owner.memory.failed)
@@ -433,15 +437,16 @@ class I2ColdImportTests(unittest.TestCase):
         self.assertGreater(encoded_size, 900 * 1024)
         self.assertLess(encoded_size, 1024 * 1024)
         owner = None
-        with self.assertRaises(_LifecycleLiveLimit):
-            with scheduler._lifecycle_operation_scope() as owner:
-                split = world_module._lc_split_top_field(raw, '_geography')
-                self.assertIsNotNone(split)
-                # The projection, field string, parsed keys/tuples and their
-                # carrier must still occupy the live ledger before decoding.
-                self.assertGreater(owner.memory.live, encoded_size)
-                world_module._lc_cold1136_json(split[0], owner, Entry())
-                world_module._lc_cold1136_json(split[1], owner, Entry())
+        with patch.object(_LifecycleLiveLedger, 'LIMIT', 16 * 1024 * 1024):
+            with self.assertRaises(_LifecycleLiveLimit):
+                with scheduler._lifecycle_operation_scope() as owner:
+                    split = world_module._lc_split_top_field(raw, '_geography')
+                    self.assertIsNotNone(split)
+                    # The projection, field string, parsed keys/tuples and their
+                    # carrier must still occupy the live ledger before decoding.
+                    self.assertGreater(owner.memory.live, encoded_size)
+                    world_module._lc_cold1136_json(split[0], owner, Entry())
+                    world_module._lc_cold1136_json(split[1], owner, Entry())
         assert owner is not None
         self.assertTrue(owner.failed)
         self.assertTrue(owner.memory.failed)
