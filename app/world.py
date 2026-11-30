@@ -332,6 +332,16 @@ def _lc_json(raw, *, _graph_prepaid=False):
         _lc_fail('生命周期JSON非法')
 
 
+def _lc_snapshot_json(raw, *, _graph_prepaid=False):
+    """Decode persisted snapshot JSON in the stable snapshot error domain."""
+    try:
+        return _lc_json(raw, _graph_prepaid=_graph_prepaid)
+    except WorldError as error:
+        if error.code != 'ACTOR_RECOVERY_UNPROVEN':
+            raise
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
+
+
 def _lc_optin(genesis):
     config=genesis['_config']; wake=config.get('event_wakeup')
     return (type(wake) is dict and wake.get('version')==_LC_WAKEUP
@@ -1018,12 +1028,12 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
         _lc_release_top_field_leases(owner, split_leases,
             ('cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
         try:
-            state = _lc_json(projected, _graph_prepaid=True)
+            state = _lc_snapshot_json(projected, _graph_prepaid=True)
             projected = None
             _lc_release_top_field_leases(owner, split_leases,
                 ('cold1146-top-field-projection',))
             if _include_geography:
-                state['_geography'] = _lc_json(extracted, _graph_prepaid=True)
+                state['_geography'] = _lc_snapshot_json(extracted, _graph_prepaid=True)
             extracted = None
             return state
         finally:
@@ -1031,7 +1041,7 @@ def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True
             _lc_release_top_field_leases(owner, split_leases,
                 ('cold1146-top-field-projection', 'cold1146-top-field-value',
                  'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
-    return _lc_json(row[0])
+    return _lc_snapshot_json(row[0])
 
 
 def _lifecycle_project(read, genesis, through_revision):
@@ -5779,6 +5789,10 @@ def _lc_split_top_field(raw, wanted, *, _retained_leases=None):
             return None
         if raw[pos] == ',':
             pos += 1
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            if pos >= length or raw[pos] == '}':
+                return None
             continue
         if raw[pos] == '}':
             close = pos
@@ -5851,6 +5865,10 @@ def _lc_split_top_field(raw, wanted, *, _retained_leases=None):
                 return None
             if raw[pos] == ',':
                 pos += 1
+                while pos < length and raw[pos].isspace():
+                    pos += 1
+                if pos >= length or raw[pos] == '}':
+                    return None
                 continue
             if raw[pos] == '}':
                 close = pos

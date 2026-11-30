@@ -85,3 +85,31 @@ R3 local validation
   the absent in-tree `generation-manifest.json`; no manifest was fabricated.
 - No independent review, merge, CI, product generation, live/paid/network/
   model/browser/device operation, or external database service was used.
+
+R4 constrained fix continuation: i2-fix-r4-20261129
+
+- Fixed `_lc_split_top_field()` so both lexical passes reject a trailing comma
+  before the top-level `}`, including a final `_geography` field. Persisted
+  snapshot decoding now keeps the stable `INVALID_SNAPSHOT` domain on the live
+  restore path instead of exposing JSON decoder errors.
+- Added the actor heartbeat stop sentinel at the retry check boundary. A stop
+  arriving on the final busy retry now exits cleanly without recording a
+  heartbeat failure or redispatching; the existing deadline guard remains
+  covered.
+- Fixed `_LifecycleJSONScan.string()` to reject ordinary text after a pending
+  high surrogate. Persisted embedded geography now reports `INVALID_SNAPSHOT`.
+- `app.tests.test_i2_cold_import` — 16 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 5 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `py_compile` for the changed source/tests — exit 0.
+- `git diff --check` — exit 0.
+- A combined scenario/world/I2/I3 unittest invocation ran 55 tests but exited
+  with two `EXECUTION_STORAGE_BUSY` errors in world initialization; the same
+  scenario and world suites passed when rerun separately, and the I2/I3 suites
+  passed in their focused invocation. No result from the failed combined run
+  is counted as a pass.
+- No independent review, merge, CI, product generation, live/paid/network/
+  model/browser/device operation, or external database service was used.
+- Source/test/receipt commit and exact remote head are recorded only after the
+  authorized push and PR readback; no unverified SHA is written here.

@@ -95,6 +95,36 @@ class Issue3HeartbeatReopenTests(TestCase):
         self.assertEqual(caught.exception.code, 'ACTOR_EXECUTION_DEADLINE')
         self.assertEqual(calls, [True])
 
+    def test_actor_stop_on_final_busy_retry_is_clean_shutdown(self):
+        from contextlib import nullcontext
+
+        calls = []
+        third_failure = threading.Event()
+        attempt = Attempt(
+            CoordinatorPermit('world-1', 'original-token', 1),
+            ExecutionPolicy(ttl_seconds=1, renew_interval_seconds=.01,
+                            busy_budget_seconds=.5, act_deadline_seconds=.5),
+        )
+
+        class BusyWorld:
+            def _actor_attempt(self, current):
+                return nullcontext()
+
+            def renew_actor_execution(self, permit, *, ttl_seconds, coordinator=None):
+                calls.append((permit, ttl_seconds, coordinator))
+                if len(calls) == 3:
+                    third_failure.set()
+                    attempt.stop.set()
+                raise ActorRunError('EXECUTION_STORAGE_BUSY')
+
+        attempt.start(BusyWorld())
+        try:
+            self.assertTrue(third_failure.wait(2))
+        finally:
+            self.assertTrue(attempt.finish())
+        self.assertEqual(len(calls), 3)
+        self.assertIsNone(attempt.failure)
+
     def test_exact_90_day_pause_cold_reopen_and_continuation_keep_world_identity(self):
         with tempfile.TemporaryDirectory(prefix='i3-horizon-', dir=SCRATCH) as directory:
             root = Path(directory)

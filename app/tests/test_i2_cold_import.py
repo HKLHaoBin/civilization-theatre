@@ -148,6 +148,61 @@ class I2ColdImportTests(unittest.TestCase):
             world._mutate(lambda current, db: current['pathology'].__setitem__('open_contacts', 21))
         self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
 
+    def test_legacy_trailing_comma_before_final_geography_is_invalid_for_cold_and_live(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'legacy-trailing-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+        with closing(sqlite3.connect(source)) as db:
+            state = json.loads(db.execute('SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
+        state['_geography'] = {}
+        valid = json.dumps(state, ensure_ascii=False, separators=(',', ':'))
+        malformed = valid[:-1] + ',}'
+
+        for label in ('cold', 'live'):
+            with self.subTest(path=label):
+                path = self.base / f'legacy-trailing-{label}.sqlite'
+                with closing(sqlite3.connect(path)) as db:
+                    db.executescript(
+                        'CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL);'
+                        'CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT);'
+                    )
+                    db.execute('INSERT INTO snapshots VALUES(1,?)', (malformed,))
+                    db.commit()
+                world = WorldStore(path, scenario_path=scenario_path)
+                with self.assertRaises(WorldError) as error:
+                    if label == 'cold':
+                        world.initialize()
+                    else:
+                        world._mutate(lambda current, db: None)
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                self.assertNotIsInstance(error.exception, json.JSONDecodeError)
+
+    def test_pending_high_surrogate_followed_by_text_is_invalid_snapshot(self):
+        from app.coordinator_scheduler import _LifecycleJSONScan
+
+        scanner = _LifecycleJSONScan(r'"\ud800x\udc00"', _LifecycleLiveLedger())
+        with self.assertRaises(UnicodeError):
+            scanner.value()
+
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'legacy-surrogate-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+        with closing(sqlite3.connect(source)) as db:
+            state = json.loads(db.execute('SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
+        state['_geography'] = {'invalid': '\ud800x'}
+        raw = json.dumps(state, ensure_ascii=True, separators=(',', ':'))
+        path = self.base / 'legacy-surrogate.sqlite'
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(
+                'CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL);'
+                'CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT);'
+            )
+            db.execute('INSERT INTO snapshots VALUES(1,?)', (raw,))
+            db.commit()
+        with self.assertRaises(WorldError) as error:
+            WorldStore(path, scenario_path=scenario_path)._mutate(lambda current, db: None)
+        self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+
     def test_cold_validator_recursion_is_invalid_snapshot(self):
         path = self.base / 'validator-recursion.sqlite'
         WorldStore(path).initialize()

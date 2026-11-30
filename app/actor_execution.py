@@ -397,13 +397,18 @@ class Attempt:
 
     def start(self, world):
         def maintain():
+            def heartbeat_check():
+                with self._lifecycle:
+                    if self.stop.is_set() and self.failure is None:
+                        raise _StorageRetryStopped()
+                self.check()
             while not self.stop.wait(self.policy.renew_interval_seconds):
                 try:
                     self.check()
                     with world._actor_attempt(self):
                         storage_retry(lambda: world.renew_actor_execution(self.permit, ttl_seconds=self.policy.ttl_seconds, coordinator=self.coordinator),
                                       self.policy, deadline=self.deadline, stop=self.stop,
-                                      _heartbeat_deadline=True, _heartbeat_check=self.check)
+                                      _heartbeat_deadline=True, _heartbeat_check=heartbeat_check)
                 except _StorageRetryStopped:
                     return
                 except Exception as error:

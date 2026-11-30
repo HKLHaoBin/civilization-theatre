@@ -4654,6 +4654,8 @@ class _LifecycleJSONScan:
                     raise ValueError('invalid lifecycle JSON escape')
                 elif pending_high:
                     raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+            elif pending_high:
+                raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
             points += 1
         raise ValueError('unterminated lifecycle JSON string')
 
