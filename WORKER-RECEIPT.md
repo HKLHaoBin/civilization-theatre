@@ -1227,3 +1227,12 @@ Safety, review, and delivery boundary
 - Review remains `not-started`: no self-review, independent review, approval, or merge was performed.
 - Existing unrelated acceptance blockers in the preserved receipt history remain unclaimed. This stage verifies only the supplied integration/schema fixes and the permitted focused/static checks.
 - PR: `https://github.com/HKLHaoBin/civilization-theatre/pull/16`. Source delivery SHA and remote readback are added only after the authorized commit/push; the exact final remote head belongs in `.worker-stage-i2-fix-r9.json` after final delivery verification.
+
+R9 source delivery readback
+- Source/tests/data/receipt commit: `c815311b5b19fa11d2a3a37f39383355f54b9419`; its parent is the exact supplied entry head `12dda04838ce919c2ad3c524a444275326082867`.
+- The committed name/status list contains only the eight intended files above, all modified rather than deleted. The complete pre-R9 receipt remains an unchanged prefix and all 37 inherited untracked artifacts remain outside the commit.
+- `git push origin issue/i2` — exit 0; remote advanced `12dda04..c815311`.
+- `git ls-remote origin refs/heads/issue/i2` — exit 0; exact source-delivery head read back as `c815311b5b19fa11d2a3a37f39383355f54b9419`.
+- `gh pr view 16 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`, state `OPEN`, base `main` / `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` / `c815311b5b19fa11d2a3a37f39383355f54b9419`.
+- This receipt-only follow-up records the verified source delivery; it makes no source/test/data change after the passing focused checks. The final receipt commit, remote head, PR delivery note, and exact PR URL are read back separately before writing `.worker-stage-i2-fix-r9.json`.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
