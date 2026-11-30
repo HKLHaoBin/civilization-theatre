@@ -111,10 +111,9 @@ class ProviderRouter:
         self.dm_adapter = dm
         self.pi = pi
         pending = []
-        seen = set()
         for adapter in (roles, dm, pi):
-            if adapter is not None and id(adapter) not in seen:
-                seen.add(id(adapter))
+            if adapter is not None and not any(
+                    self._same_resource(adapter, existing) for existing in pending):
                 pending.append(adapter)
         self._close_lock = RLock()
         self._cleanup_lock = RLock()
@@ -188,8 +187,22 @@ class ProviderRouter:
                 self._closed = True
 
     @staticmethod
-    def _owns_resource(adapter, resource):
-        return adapter is resource or getattr(adapter, 'gateway', None) is resource
+    def _resource_for(value):
+        resource = getattr(value, 'gateway', value)
+        return value if resource is None else resource
+
+    @classmethod
+    def _same_resource(cls, left, right):
+        return cls._resource_for(left) is cls._resource_for(right)
+
+    @classmethod
+    def _owns_resource(cls, adapter, resource):
+        return cls._same_resource(adapter, resource)
+
+    def _has_admitted_resource_lease_locked(self, resource):
+        return any(lease.state == 'admitted'
+                   and self._same_resource(lease.adapter, resource)
+                   for lease in self._dispatch_leases)
 
     def _is_deferred_locked(self, adapter):
         return any(self._owns_resource(adapter, resource)
@@ -199,14 +212,16 @@ class ProviderRouter:
         """Keep a resource-owned adapter pending across a direct call fence."""
         with self._cleanup_lock:
             with self._close_lock:
-                if not any(item is resource for item in self._deferred_resources):
+                if not any(self._same_resource(item, resource)
+                           for item in self._deferred_resources):
                     self._deferred_resources.append(resource)
 
     def release_deferred_close(self, resource):
         with self._cleanup_lock:
             with self._close_lock:
                 self._deferred_resources = [
-                    item for item in self._deferred_resources if item is not resource]
+                    item for item in self._deferred_resources
+                    if not self._same_resource(item, resource)]
 
     def close_resource(self, resource):
         """Cancel one owned resource without closing unrelated routes.
@@ -231,15 +246,12 @@ class ProviderRouter:
                     # removes its adapter from cleanup bookkeeping. This fences
                     # the capture-to-_begin_dispatch gap.
                     self._retire_route_locked(adapter)
-                leases = tuple(self._dispatch_leases)
                 adapters = tuple(adapter for adapter in self._close_pending
-                                 if any(adapter is owned for owned in owned_adapters)
-                                 and not any(lease.adapter is adapter
-                                             and lease.state == 'admitted'
-                                             for lease in leases)
-                                             and not self._is_deferred_locked(adapter))
+                                 if self._same_resource(adapter, resource)
+                                 and not self._has_admitted_resource_lease_locked(adapter)
+                                 and not self._is_deferred_locked(adapter))
                 if not adapters:
-                    blocked = any(any(adapter is owned for owned in owned_adapters)
+                    blocked = any(self._same_resource(adapter, resource)
                                   for adapter in self._close_pending)
                     return 'blocked' if blocked else 'closed'
             failures = []
@@ -335,11 +347,8 @@ class ProviderRouter:
                     self._generation += 1
                 if self._closed:
                     return None
-                leases = tuple(self._dispatch_leases)
                 adapters = tuple(adapter for adapter in self._close_pending
-                                 if not any(lease.adapter is adapter
-                                            and lease.state == 'admitted'
-                                            for lease in leases)
+                                 if not self._has_admitted_resource_lease_locked(adapter)
                                  and not self._is_deferred_locked(adapter))
                 pending = list(self._close_pending)
             cleanup_failures = []

@@ -1,6 +1,25 @@
 
 # Issue #7 worker receipt
 
+R14 constrained fix scope and implementation
+- Stage: `i7-fix-r14-20261129`; child session: `local-8c390425a6710d70c3f902a36644b28858842671def4a525e3214cea779258f5`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i7`, `issue/i7`, `ce35182bcfbb6a35ffd52a8668917697f8544068`; required base `d982ac578113fc9bb74dbdd6422db5831068d5a2` is an ancestor.
+- Preserved the existing linked worktree and every pre-existing untracked worker prompt, log, and completion JSON. No reset, clean, discard, overwrite, merge, or rebase was performed.
+- `Coordinator.close()` now retains the original host/worker cleanup error while its finally-equivalent path joins the coordinator worker, finishes the heartbeat attempt, releases the captured coordinator permit when maintenance is joined, and computes `cleanup_pending` from all remaining retryable state. A failed host close remains retryable and cannot falsely complete coordinator shutdown.
+- `ProviderRouter` now deduplicates pending ownership and deferred/admitted cleanup fences by underlying resource identity. Distinct `RealProviderAdapter` wrappers around one gateway therefore produce one pending owner and one gateway close attempt; route retirement and dispatch leases still cover every wrapper.
+- Added focused fake/redacted regressions for Coordinator common teardown after a host cleanup failure and non-idempotent gateway ownership through both `close()` and `close_resource()`.
+- Intended source/tests/receipt files: `app/server.py`, `app/provider_adapter.py`, `app/tests/test_issue7_contract.py`, and `WORKER-RECEIPT.md`.
+- No credential, token, cookie, private log, database, live/paid provider, network, model, browser, device, or CI call was made. GitHub transport is limited to the explicitly requested PR delivery.
+
+R14 permitted checks and exits
+- The two new focused regressions repeated 25 times — exit 0 on every repetition; 50 test cases passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract` — exit 0; 48 fake/redacted Issue #7 contract tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v app.tests.test_issue7_contract app.tests.test_real_provider967.BindingTests app.tests.test_real_provider967.SettingsTests app.tests.test_real_provider967.GatewayTests app.tests.test_real_lifecycle967.LifecycleTests` — exit 0; 66 synthetic provider/lifecycle/Issue #7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile app/server.py app/actors.py app/provider_adapter.py app/tests/test_issue7_contract.py app/actor_execution.py app/redaction.py app/credential_adapter.py app/real_settings.py app/real_provider.py app/product_cli.py` — exit 0.
+- `node --check app/web/settings.js && node --check app/pi_worker.mjs && node app/tests/test_settings992.cjs` — exit 0; 13 VM/fakeDOM contract tests passed.
+- `git diff --check` — exit 0.
+- No self-review, independent review, merge, CI, release, device, browser, live provider, account, billing, or product acceptance was run or claimed; review remains `not-started`.
+
 Stage
 - Issue: #7 — Complete role/DM configuration and real-service seam
 - Worktree: D:/Dev/src/civilization-theatre-workers/i7

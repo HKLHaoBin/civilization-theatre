@@ -451,30 +451,59 @@ class Coordinator:
 
     def close(self):
         self._closed.set()
-        if self._owner_attempt is not None:
-            self._owner_attempt.stop.set()
-        self._cancel_children()
-        if self.actors is None:
-            pass
-        elif getattr(self.actors, 'execution_fenced', False) is True:
-            self.actors.close()
-            if self.worker and self.worker.is_alive(): self.worker.join(5)
-        else:
-            if self.worker and self.worker.is_alive(): self.worker.join(5)
-            self.actors.close()
-            if self.worker and self.worker.is_alive(): self.worker.join(5)
-        with self._owner_lock:
-            owner = self._owner_attempt
-            maintenance_done = owner is None or owner.finish()
-            pending = (bool(self.worker and self.worker.is_alive())
-                       or bool(getattr(self.actors, 'cleanup_pending', False))
-                       or any(t.is_alive() for t in getattr(self.actors, '_pending_threads', ())))
-            self.cleanup_pending = pending or not maintenance_done
-            if not self.cleanup_pending and owner is not None:
-                try:
-                    self._authority.release_coordinator_execution(owner.permit)
-                except Exception:
-                    self.cleanup_pending = True
+        cleanup_failures = []
+        actor_close_failed = False
+        try:
+            if self._owner_attempt is not None:
+                self._owner_attempt.stop.set()
+            self._cancel_children()
+            if self.actors is None:
+                pass
+            elif getattr(self.actors, 'execution_fenced', False) is True:
+                self.actors.close()
+                if self.worker and self.worker.is_alive(): self.worker.join(5)
+            else:
+                if self.worker and self.worker.is_alive(): self.worker.join(5)
+                self.actors.close()
+                if self.worker and self.worker.is_alive(): self.worker.join(5)
+        except BaseException as error:
+            actor_close_failed = True
+            cleanup_failures.append(error)
+        finally:
+            try:
+                if self.worker and self.worker.is_alive(): self.worker.join(5)
+            except BaseException as error:
+                cleanup_failures.append(error)
+            with self._owner_lock:
+                owner = self._owner_attempt
+                maintenance_done = owner is None
+                if owner is not None:
+                    try:
+                        maintenance_done = owner.finish()
+                    except BaseException as error:
+                        maintenance_done = False
+                        cleanup_failures.append(error)
+                    if maintenance_done:
+                        try:
+                            if self._authority is not None:
+                                self._authority.release_coordinator_execution(owner.permit)
+                        except BaseException as error:
+                            cleanup_failures.append(error)
+                        else:
+                            self._owner_attempt = None
+                pending = (bool(self.worker and self.worker.is_alive())
+                           or bool(getattr(self.actors, 'cleanup_pending', False))
+                           or any(t.is_alive() for t in getattr(self.actors, '_pending_threads', ()))
+                           or actor_close_failed
+                           or not maintenance_done
+                           or self._owner_attempt is not None)
+                self.cleanup_pending = pending
+        if cleanup_failures:
+            primary = cleanup_failures[0]
+            for cleanup_error in cleanup_failures[1:]:
+                if cleanup_error is not primary:
+                    primary.add_note('Cleanup also failed: ' + type(cleanup_error).__name__)
+            raise primary
 
 class TheatreServer(ThreadingHTTPServer):
     daemon_threads=True

@@ -26,6 +26,7 @@ from app.provider_adapter import (PiProviderAdapter, ProviderRouter,
 from app.real_provider import ProviderFault
 from app.real_settings import SettingsStore
 from app.redaction import exception_code, redact, safe_code
+from app.server import Coordinator
 from app.usage_accounting import UsageJournal, UsageJournalError
 
 
@@ -65,6 +66,13 @@ class _Gateway:
         self.closed += 1
         if self.close_error is not None:
             raise self.close_error
+
+
+class _NonIdempotentGateway(_Gateway):
+    def close(self):
+        if self.closed:
+            raise AssertionError('synthetic transport closed twice')
+        super().close()
 
 
 class _FailingAdapter:
@@ -227,6 +235,45 @@ class _AttemptProbe:
         self.cancelled.append(error)
 
 
+class _CoordinatorOwnerProbe:
+    def __init__(self, permit):
+        self.permit = permit
+        self.stop = threading.Event()
+        self.finish_calls = 0
+
+    def finish(self):
+        self.finish_calls += 1
+        return True
+
+
+class _CoordinatorAuthorityProbe:
+    def __init__(self):
+        self.released = []
+
+    def release_coordinator_execution(self, permit):
+        self.released.append(permit)
+        return True
+
+
+class _CoordinatorHostProbe:
+    execution_fenced = True
+
+    def __init__(self, error):
+        self.error: BaseException | None = error
+        self.close_seen = threading.Event()
+        self.close_calls = 0
+        self.cleanup_pending = True
+        self._pending_threads = []
+        self._attempt = None
+
+    def close(self):
+        self.close_calls += 1
+        self.close_seen.set()
+        if self.error is not None:
+            raise self.error
+        self.cleanup_pending = False
+
+
 class _LifecycleGateway:
     def __init__(self):
         self.dm_calls = []
@@ -357,6 +404,83 @@ class ProviderRoutingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'REAL_PI_FALLBACK_FORBIDDEN'):
             ProviderRouter('real', roles=adapter, dm=adapter,
                            pi=object())
+
+    def test_router_deduplicates_pending_resource_identity_for_distinct_real_wrappers(self):
+        gateway = _NonIdempotentGateway()
+        roles = RealProviderAdapter(gateway)
+        dm = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=roles, dm=dm)
+
+        self.assertEqual(len(router._close_pending), 1)
+        router.close()
+        self.assertEqual(gateway.closed, 1)
+        self.assertTrue(router.closed)
+        self.assertFalse(router.cleanup_pending)
+        router.close()
+        self.assertEqual(gateway.closed, 1)
+
+        gateway = _NonIdempotentGateway()
+        roles = RealProviderAdapter(gateway)
+        dm = RealProviderAdapter(gateway)
+        router = ProviderRouter('real', roles=roles, dm=dm)
+        self.assertEqual(router.close_resource(dm), 'closed')
+        self.assertEqual(len(router._close_pending), 0)
+        self.assertEqual(gateway.closed, 1)
+        self.assertFalse(router.cleanup_pending)
+        router.close()
+        self.assertEqual(gateway.closed, 1)
+
+    def test_coordinator_close_finishes_common_teardown_after_host_cleanup_error(self):
+        original = RuntimeError('synthetic provider cleanup failure')
+        host = _CoordinatorHostProbe(original)
+        coordinator = cast(Any, Coordinator(object(), host))
+        authority = _CoordinatorAuthorityProbe()
+        permit = CoordinatorPermit('synthetic-world', 'synthetic-owner', 1)
+        owner = _CoordinatorOwnerProbe(permit)
+        coordinator._authority = authority
+        coordinator._owner_attempt = owner
+
+        release_worker = threading.Event()
+        worker_started = threading.Event()
+
+        def worker_body():
+            worker_started.set()
+            release_worker.wait(3)
+
+        coordinator.worker = threading.Thread(target=worker_body,
+                                               name='synthetic-coordinator-worker')
+        coordinator.worker.start()
+        self.assertTrue(worker_started.wait(3))
+        close_errors = []
+
+        def close():
+            try:
+                coordinator.close()
+            except BaseException as error:
+                close_errors.append(error)
+
+        close_thread = threading.Thread(target=close)
+        close_thread.start()
+        try:
+            self.assertTrue(host.close_seen.wait(3))
+            self.assertTrue(coordinator.worker.is_alive())
+        finally:
+            release_worker.set()
+            close_thread.join(3)
+
+        self.assertFalse(close_thread.is_alive())
+        self.assertFalse(coordinator.worker.is_alive())
+        self.assertIs(close_errors[0], original)
+        self.assertEqual(owner.finish_calls, 1)
+        self.assertEqual(authority.released, [permit])
+        self.assertIsNone(coordinator._owner_attempt)
+        self.assertTrue(coordinator.cleanup_pending)
+        self.assertEqual(host.close_calls, 1)
+
+        host.error = None
+        coordinator.close()
+        self.assertEqual(host.close_calls, 2)
+        self.assertFalse(coordinator.cleanup_pending)
 
     def test_scripted_pi_is_a_distinct_explicit_mode(self):
         calls = []
