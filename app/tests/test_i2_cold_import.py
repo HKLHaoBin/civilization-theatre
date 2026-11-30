@@ -149,6 +149,60 @@ class I2ColdImportTests(unittest.TestCase):
             world._mutate(lambda current, db: current['pathology'].__setitem__('open_contacts', 21))
         self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
 
+    def test_legacy_p071_without_pathology_digest_cold_restores_false_marker(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'p071-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+        with closing(sqlite3.connect(source)) as db:
+            state = json.loads(db.execute('SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
+            state['_geography'] = json.loads(
+                db.execute("SELECT value FROM world_constants WHERE key='geography'").fetchone()[0])
+        state.pop('pathology_sha256')
+        state['pathology_frozen_at'] = False
+        raw = json.dumps(state, ensure_ascii=False, sort_keys=True,
+                         separators=(',', ':'), allow_nan=False)
+        path = self.base / 'p071-legacy.sqlite'
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(
+                'CREATE TABLE snapshots(seq INTEGER PRIMARY KEY,state TEXT NOT NULL);'
+                'CREATE TABLE intents(id TEXT PRIMARY KEY,person TEXT NOT NULL,payload TEXT NOT NULL,receipt TEXT);'
+            )
+            db.execute('INSERT INTO snapshots VALUES(1,?)', (raw,))
+            db.commit()
+        restored = WorldStore(path).initialize()
+        self.assertFalse(restored['pathology_frozen_at'])
+        self.assertNotIn('pathology_sha256', restored)
+        self.assertEqual(WorldStore(path).snapshot(1), restored)
+
+    def test_pathology_tampering_against_first_snapshot_keeps_frozen_domain_error(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        cases = (
+            ('legacy-false-marker', lambda state: state.__setitem__('pathology_frozen_at', False)),
+            ('missing-digest', lambda state: state.pop('pathology_sha256')),
+        )
+        for label, tamper in cases:
+            with self.subTest(tamper=label):
+                path = self.base / f'pathology-order-{label}.sqlite'
+                world = WorldStore(path, scenario_path=scenario_path)
+                world.initialize()
+                world.control('resume')
+                with closing(sqlite3.connect(path)) as db:
+                    state = json.loads(db.execute(
+                        'SELECT state FROM snapshots ORDER BY seq DESC LIMIT 1').fetchone()[0])
+                    state['revision'] += 1
+                    tamper(state)
+                    db.execute('INSERT INTO snapshots VALUES (?,?)',
+                               (state['revision'], json.dumps(state, ensure_ascii=False,
+                                                               sort_keys=True, separators=(',', ':'),
+                                                               allow_nan=False)))
+                    db.commit()
+                    before = db.execute('SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
+                with self.assertRaises(WorldError) as error:
+                    world._mutate(lambda current, db: None)
+                self.assertEqual(error.exception.code, 'FROZEN_PATHOLOGY')
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute('SELECT seq,state FROM snapshots ORDER BY seq').fetchall(), before)
+
     def test_legacy_trailing_comma_before_final_geography_is_invalid_for_cold_and_live(self):
         scenario_path = ROOT / 'data/scenarios/iron-4.json'
         source = self.base / 'legacy-trailing-source.sqlite'

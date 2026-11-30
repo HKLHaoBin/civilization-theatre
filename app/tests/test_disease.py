@@ -237,6 +237,7 @@ class DiseaseTests(unittest.TestCase):
             raw = json.loads(db.execute('SELECT state FROM snapshots WHERE seq=1').fetchone()[0])
             raw['_geography'] = json.loads(db.execute("SELECT value FROM world_constants WHERE key='geography'").fetchone()[0])
         del raw['pathology_sha256']
+        raw['pathology_frozen_at'] = False
         raw['future_snapshot_field'] = {'keep':['unknown', True]}
         raw['pathology']['future_rule_field'] = {'keep':'旧机制扩展'}
         raw['_config']['pathology']['future_rule_field'] = {'keep':'旧机制扩展'}
@@ -248,6 +249,7 @@ class DiseaseTests(unittest.TestCase):
             db.commit()
         fingerprint = hashlib.sha256(legacy.db_path.read_bytes()).hexdigest()
         initial = legacy.initialize()
+        self.assertFalse(initial['pathology_frozen_at'])
         self.assertNotIn('pathology_sha256', initial)
         self.assertEqual(initial, legacy.snapshot(1))
         legacy.observe(MARSHAL, 1)

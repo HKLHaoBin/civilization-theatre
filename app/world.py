@@ -346,7 +346,7 @@ _SNAPSHOT_ROOT_REQUIRED = frozenset({
     'world_id', 'revision', 'time', 'horizon', 'status', 'mode',
     'countries', 'places', 'persons', 'events', 'queue', 'in_transit',
     '_config', '_queue_seq', 'ledger', 'pathology', 'pathology_frozen_at',
-    'pathology_sha256', '_observations', '_commands', '_messages',
+    '_observations', '_commands', '_messages',
 })
 
 
@@ -357,11 +357,12 @@ def _lc_validate_snapshot_root(state):
             raise ValueError('snapshot root fields')
         if type(state['world_id']) is not str or not state['world_id'].strip():
             raise ValueError('snapshot world identity')
+        pathology_frozen_at = state['pathology_frozen_at']
         if (type(state['revision']) is not int or state['revision'] < 1
                 or type(state['time']) is not int or state['time'] < 0
                 or type(state['horizon']) is not int or state['horizon'] < 0
-                or type(state['pathology_frozen_at']) is not int
-                or state['pathology_frozen_at'] < 0
+                or not (pathology_frozen_at is False
+                        or (type(pathology_frozen_at) is int and pathology_frozen_at >= 0))
                 or type(state['_queue_seq']) is not int or state['_queue_seq'] < 0):
             raise ValueError('snapshot root counters')
         if any(type(state[key]) is not list for key in
@@ -372,7 +373,10 @@ def _lc_validate_snapshot_root(state):
             raise ValueError('snapshot root maps')
         if type(state['status']) is not str or type(state['mode']) is not str:
             raise ValueError('snapshot root labels')
-        if type(state['pathology_sha256']) is not str:
+        # v1/P071 roots legitimately used JSON false and omitted the digest.
+        # Leave optional identity mismatches to _check_frozen_pathology so a
+        # later snapshot keeps the established FROZEN_PATHOLOGY domain.
+        if 'pathology_sha256' in state and type(state['pathology_sha256']) is not str:
             raise ValueError('snapshot pathology digest')
         for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
             if key in state and type(state[key]) is not str:

@@ -270,3 +270,37 @@ R7 external delivery
 - A receipt-only follow-up is required to carry this post-push readback into
   the committed audit history; its final remote head is written to the relay
   JSON only after that push and readback.
+
+R8 constrained fix continuation: i2-fix-r8-20261129
+
+- Preserved the existing `issue/i2` worktree, required integrated base,
+  prior I2/I3 source and tests, complete receipt history, and untracked relay
+  artifacts.
+- Fixed only `_lc_validate_snapshot_root`: legacy v1/P071 roots may omit
+  `pathology_sha256` and use `pathology_frozen_at=False` without schema refusal.
+- Kept `_check_frozen_pathology` as the identity authority, so a later
+  snapshot that tampers with the first snapshot's pathology marker or digest
+  remains `FROZEN_PATHOLOGY`, not `INVALID_SNAPSHOT`.
+- Added focused I2 cold-restore and first-snapshot tampering regressions, and
+  updated the existing P07.1 disease legacy case to use the historical false
+  marker.
+
+R8 local validation
+
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_i2_cold_import` — exit 0; 23 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_disease` — exit 0; 14 tests passed.
+- `python3 -B -m py_compile app/world.py app/actor_execution.py app/coordinator_maintenance.py app/coordinator_scheduler.py app/scenario.py app/tests/test_i2_cold_import.py app/tests/test_disease.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_scenario.py` — exit 0.
+- `git diff --check` — exit 0.
+- No credentials, paid/live/model/browser/device operation, external database
+  service, CI, merge, or self-review was used for validation; review remains
+  not-started.
+
+R8 external delivery
+
+- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
+  after the authorized push and PR readback; no unverified SHA is written here.
+- PR #16 remains OPEN at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+  with required base `d982ac578113fc9bb74dbdd6422db5831068d5a2`.
+- Review status: not-started; no merge or self-review was performed.
