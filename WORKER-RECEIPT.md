@@ -399,6 +399,11 @@ Unverified layers and blockers
 - Existing baseline blockers recorded in the preserved I1/I3/I5/I6 receipt history remain unchanged unless a post-resolution command explicitly verifies otherwise.
 
 External delivery
-- To be filled only after the integration commit is created, pushed, and the remote branch and PR are read back.
+- Integration merge commit: `7d71ef3411351017f3f1fbe0917018e21b8b03cf`, with parents `437a0287f3b3b4926439c804f23ad3370495928e` and `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`.
+- `git push origin issue/i6` — exit 0; remote advanced `437a028..7d71ef3`.
+- `git ls-remote origin refs/heads/issue/i6` — returned `7d71ef3411351017f3f1fbe0917018e21b8b03cf`.
+- `gh pr edit 15 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-body-integration-r1.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- `gh pr view 15 -R HKLHaoBin/civilization-theatre` readback after the integration push — PR 15 open, base `main` at `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, head `issue/i6` at `7d71ef3411351017f3f1fbe0917018e21b8b03cf`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- The receipt-only follow-up commit carrying this final delivery record is pushed separately; its final remote head is read back before the relay JSON is written.
 
 The required stage JSON is written only after the final remote head, PR URL, and mergeability are independently read back; no receipt value is inferred.
