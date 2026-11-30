@@ -7,6 +7,7 @@ long horizon chain uses the same public WorldStore/Adjudicator primitives in an
 unregistered world so the deterministic clock can be exercised directly.
 """
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -46,8 +47,12 @@ class CrossChainTests(unittest.TestCase):
     def world(self, config=None):
         self.serial += 1
         scenario = self.root / f"scenario-{self.serial}.json"
+        payload = deepcopy(synthetic_cross_chain_scenario() if config is None else config)
+        payload["geography_sha256"] = hashlib.sha256(
+            (Path(__file__).parents[1] / "data/geography.json").read_bytes()
+        ).hexdigest()
         scenario.write_text(
-            json.dumps(synthetic_cross_chain_scenario() if config is None else config,
+            json.dumps(payload,
                        ensure_ascii=False, allow_nan=False),
             encoding="utf-8",
         )
@@ -431,6 +436,9 @@ class RegisteredCrossChainBoundaryTests(unittest.TestCase):
         from app.coordinator_scheduler import DOMAIN_ACTIONS
 
         config = synthetic_cross_chain_scenario()
+        config["geography_sha256"] = hashlib.sha256(
+            (Path(__file__).parents[1] / "data/geography.json").read_bytes()
+        ).hexdigest()
         tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)

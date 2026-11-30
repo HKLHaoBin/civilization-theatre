@@ -2,7 +2,8 @@
 from contextlib import closing, contextmanager
 import json
 import sqlite3
-from .world import WorldError, _json, _history_cover
+from .crisis import crisis_digest
+from .world import WorldError, _crisis_optin, _history_cover, _json
 
 
 def activation_api(method):
@@ -17,6 +18,34 @@ def activation_api(method):
 
 
 _NO_PHYSICAL_ATTEMPT = object()
+_PUBLIC_PROVIDER_FAILURE_CODE = 'PROVIDER_FAILURE'
+
+
+def _safe_provider_failure_code(_error):
+    """Collapse provider-controlled diagnostics to one public category."""
+    return _PUBLIC_PROVIDER_FAILURE_CODE
+
+
+_CRISIS_TRACE_ACTIONS = frozenset(('crisis_message', 'crisis_command', 'crisis_respond'))
+_CRISIS_REROUTED_TRACE_ACTIONS = frozenset(('send', 'command'))
+
+
+def _public_trace_effect(effect, *, crisis_optin=False):
+    """Keep crisis action metadata public without exposing its private text."""
+    if type(effect) is not dict:
+        return effect
+    action = effect.get('action')
+    if action not in _CRISIS_TRACE_ACTIONS and not (
+            crisis_optin and action in _CRISIS_REROUTED_TRACE_ACTIONS):
+        return effect
+    public = dict(effect)
+    if 'text' in public:
+        public['text_sha256'] = crisis_digest(public.pop('text'))
+    return public
+
+
+def _public_trace_effects(effects, *, crisis_optin=False):
+    return [_public_trace_effect(effect, crisis_optin=crisis_optin) for effect in effects]
 
 
 class Adjudicator:
@@ -55,6 +84,7 @@ class Adjudicator:
                 raise WorldError('UNKNOWN_SNAPSHOT', '不存在该提交序号')
             state = json.loads(row[0])
             revision = state['revision']
+            crisis_optin = _crisis_optin(state)
             result = dict(world_id=state['world_id'], revision=revision, proposals=[])
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not {'dm_timeline','dm_proposals','dm_decisions','intents'} <= tables:
@@ -71,9 +101,17 @@ class Adjudicator:
                 for version, data, visible in decisions:
                     decision = json.loads(data)
                     status = 'committed' if version == committed_version else 'superseded' if version != decisions[-1][0] else 'stale' if decision['base_revision'] != revision else 'draft'
-                    proposal['decisions'].append(dict(version=version, recorded_revision=visible, **{k:decision[k] for k in ('base_revision','ruling','reason','goal','costs','benefits','effects')}, status=status))
+                    proposal['decisions'].append(dict(version=version, recorded_revision=visible,
+                        base_revision=decision['base_revision'], ruling=decision['ruling'],
+                        reason=decision['reason'], goal=decision['goal'], costs=decision['costs'],
+                        benefits=decision['benefits'], effects=_public_trace_effects(
+                            decision['effects'], crisis_optin=crisis_optin),
+                        status=status))
                 if committed_version is not None:
-                    committed = dict(decision_version=committed_version, revision=anchor[1], time=receipt['time'], effects=receipt['effect']['effects'], resource_changes=[], tasks=[])
+                    committed = dict(decision_version=committed_version, revision=anchor[1], time=receipt['time'],
+                                     effects=_public_trace_effects(
+                                         receipt['effect']['effects'], crisis_optin=crisis_optin),
+                                     resource_changes=[], tasks=[])
                     pair = {r[0]:json.loads(r[1]) for r in db.execute('SELECT seq,state FROM snapshots WHERE seq IN (?,?)', (anchor[1]-1,anchor[1]))}
                     before, after = pair.get(anchor[1]-1), pair.get(anchor[1])
                     if before is not None and after is not None:
@@ -268,7 +306,7 @@ class Adjudicator:
             raise WorldError('WORLD_PAUSED', '世界没有运行')
         return decision
 
-    def _compile(self, decision, lifecycle_version=None):
+    def _compile(self, decision, lifecycle_version=None, state=None):
         for body in decision['effects']:
             if (lifecycle_version == 'p09-lifecycle-v1'
                     and body.get('action') in ('resolve_physical_attempt','write_office_document','read_office_document')):
@@ -287,9 +325,10 @@ class Adjudicator:
             if body.get('action') == 'ship_material':
                 self.world._material_transport_body(body)
                 continue
-            if body.get('action') not in ('wait','investigate','send','travel','ship','command','respond','meet'):
+            if body.get('action') not in ('wait','investigate','send','travel','ship','command','respond','meet',
+                                         'crisis_message','crisis_command','crisis_respond'):
                 raise WorldError('UNSUPPORTED', '裁定效果不支持')
-            self.world._validate_body(body)
+            self.world._validate_body(body, state=state)
         return decision['effects']
 
     @staticmethod
@@ -299,7 +338,8 @@ class Adjudicator:
 
     def _execute(self, state, db, person_id, intent_id, version, decision, persist):
         proof = self.world._lifecycle_check(db, state)
-        bodies = self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'])
+        bodies = self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'],
+                               state=state)
         if (any(body['action'] in ('start_production','ship_material','military_move','military_supply','military_garrison','military_engage','start_project','continue_project','interrupt_project','share_project_knowledge') for body in bodies)
                 and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='coordinator_scheduler_registration'").fetchone() is not None):
             from .coordinator_scheduler import scoped, activation_row
@@ -364,6 +404,7 @@ class Adjudicator:
         self._identity(person_id, intent_id)
         if type(version) is not int or version < 1:
             raise WorldError('INVALID_DECISION_VERSION', '裁定版本必须为正整数')
+        crisis_optin_rejection = [False]
         def apply(state, db):
             self._bound_proposal(db, state, person_id, intent_id, execution)
             from .coordinator_scheduler import rejected_result
@@ -379,8 +420,13 @@ class Adjudicator:
                     raise WorldError('ALREADY_COMMITTED', '已按其他版本提交')
                 return receipt
             decision = self._load(db, state, person_id, intent_id, version)
+            crisis_optin_rejection[0] = (
+                not _crisis_optin(state)
+                and any(effect.get('action') in _CRISIS_TRACE_ACTIONS
+                        for effect in decision['effects']))
             proof = self.world._lifecycle_check(db, state)
-            self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'])
+            self._compile(decision, lifecycle_version=None if proof is None else proof['lifecycle']['version'],
+                          state=state)
             # Schema/unsupported faults remain outside the original savepoint business region.
             from .coordinator_scheduler import effect_or_reject
             effects = effect_or_reject(self.world,db,state,person_id,intent_id,execution,
@@ -400,6 +446,8 @@ class Adjudicator:
             return self.world._mutate(apply, execution=execution, person_id=person_id)
         except WorldError as error:
             if error.code == 'UNSUPPORTED':
+                if crisis_optin_rejection[0]:
+                    raise
                 self.world.technical_pause('ADJUDICATION_UNSUPPORTED', execution=execution)
                 raise WorldError('ADJUDICATION_UNSUPPORTED', '后果执行能力未实现，整局技术暂停') from None
             raise
@@ -431,6 +479,7 @@ class Adjudicator:
             return receipt
         retryable = {'STALE_PREVIEW', 'SUPERSEDED_DECISION'}
         for attempt in range(3):
+            crisis_optin_rejection = False
             try:
                 receipt = self._execution_receipt(person_id, intent_id, execution)
                 if receipt is not None:
@@ -442,6 +491,7 @@ class Adjudicator:
                 latest = history[-1] if history else None
                 if latest and latest['decision']['base_revision'] == state['revision'] and latest['decision']['world_id'] == state['world_id']:
                     version = latest['version']
+                    decision = latest['decision']
                 else:
                     context = {'proposal':self._freeze(proposal), 'world':state}
                     if 'projects' in state:
@@ -456,6 +506,11 @@ class Adjudicator:
                         context['opt_in_effect_protocol'] = protocol
                     decision = provider(context)
                     version = self.record(person_id, intent_id, decision, execution=execution)
+                crisis_optin_rejection = (
+                    not _crisis_optin(state)
+                    and any(type(effect) is dict
+                            and effect.get('action') in _CRISIS_TRACE_ACTIONS
+                            for effect in decision['effects']))
                 from .world import DomainActionError
                 try:
                     self.preview(person_id, intent_id, version, execution=execution)
@@ -480,6 +535,9 @@ class Adjudicator:
                         continue
                     if isinstance(error, WorldError) and error.code == 'WORLD_PAUSED':
                         raise error
+                    if (isinstance(error, WorldError) and error.code == 'UNSUPPORTED'
+                            and crisis_optin_rejection):
+                        raise
                     if isinstance(error, WorldError) and error.code in {'UNSUPPORTED', 'ADJUDICATION_UNSUPPORTED'}:
                         self.world.technical_pause('ADJUDICATION_UNSUPPORTED', execution=execution)
                         raise WorldError('ADJUDICATION_UNSUPPORTED', '后果执行能力未实现，整局技术暂停') from None
@@ -489,6 +547,18 @@ class Adjudicator:
                             ('COORDINATOR_EXECUTION_', 'INVALID_COORDINATOR_EXECUTION'))):
                         raise error
                     raise
+                if not isinstance(error, WorldError):
+                    try:
+                        crisis = self.world.crisis_state()
+                        if crisis is not None:
+                            code = _safe_provider_failure_code(error)
+                            self.world.record_crisis_failure(
+                                'provider', code, person_id=person_id, intent_id=intent_id,
+                                cause_ref=dict(kind='provider', intent_id=intent_id,
+                                                actor_person_id=person_id,
+                                                world_revision=self.world.snapshot()['revision']))
+                    except Exception:
+                        pass
                 raise WorldError('ADJUDICATION_FAILED', '裁定流程技术暂停') from None
         self.world.technical_pause('ADJUDICATION_RETRY_EXHAUSTED', execution=execution)
         raise WorldError('ADJUDICATION_FAILED', '裁定流程技术暂停') from None

@@ -916,6 +916,10 @@ DOMAIN_ACTIONS['NOT_AUTHORIZED'] |= {'write_office_document','read_office_docume
 DOMAIN_ACTIONS['PERSONAL_MEANS_REQUIRED'] = {'resolve_physical_attempt'}
 DOMAIN_ACTIONS['TARGET_NOT_ALIVE'] = {'resolve_physical_attempt'}
 DOMAIN_ACTIONS['MORTAL_INJURY_PENDING'] = {'resolve_physical_attempt'}
+DOMAIN_ACTIONS['NOT_AUTHORIZED'] |= {'crisis_command'}
+DOMAIN_ACTIONS['NOT_AT_LOCATION'] |= {'crisis_message','crisis_command'}
+DOMAIN_ACTIONS['TARGET_NOT_ALIVE'] |= {'send','command','crisis_message','crisis_command'}
+DOMAIN_ACTIONS['INVALID_TARGET'] = {'send','command','crisis_message','crisis_command'}
 
 
 def rejection_proof(world, db, row):
