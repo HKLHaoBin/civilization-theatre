@@ -299,8 +299,13 @@ R8 local validation
 
 R8 external delivery
 
-- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
-  after the authorized push and PR readback; no unverified SHA is written here.
+- Source/test commit pushed: `dccaac7ff2d8ad189cf4a6a3eb6f24909019b04b`.
+- Remote `issue/i2` read back at that exact head after the authorized push.
 - PR #16 remains OPEN at https://github.com/HKLHaoBin/civilization-theatre/pull/16
   with required base `d982ac578113fc9bb74dbdd6422db5831068d5a2`.
+- Verified R8 PR update comment:
+  https://github.com/HKLHaoBin/civilization-theatre/pull/16#issuecomment-7269069368
+- This receipt-only follow-up carries the post-push readback into the audit
+  history; its final remote head is written to the relay JSON only after the
+  follow-up push and readback.
 - Review status: not-started; no merge or self-review was performed.
