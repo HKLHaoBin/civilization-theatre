@@ -1036,9 +1036,7 @@ def _lc_root_row(db, sql, params=(), *, columns):
             if not snapshot_state:
                 raise
             code = getattr(error, 'sqlite_errorcode', None)
-            text = str(error).lower()
-            if ((code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
-                    or 'locked' in text or 'busy' in text):
+            if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
             raise WorldError('INVALID_SNAPSHOT', '存档文本不是合法UTF-8') from None
 
@@ -5398,16 +5396,23 @@ def _lc_geo_fetch_decode(db, owner, *, strict=False):
     width = meta[2]
     meta = None
     check()
-    row = _lc_geo_query(db, "SELECT value,sha256 FROM world_constants WHERE key='geography'")
-    if row is None:
-        raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
-    raw = row[0]
     try:
+        row = _lc_geo_query(db, "SELECT value,sha256 FROM world_constants WHERE key='geography'")
+        if row is None:
+            raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+        raw = row[0]
         encoded = raw.encode('utf-8')
         if len(encoded) + _lifecycle_utf8_size(row[1]) != width:
             raise _LifecycleLiveLimit('geography changed within stable transaction')
         if hashlib.sha256(encoded).hexdigest() != row[1]:
             raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+    except sqlite3.OperationalError as error:
+        if not strict:
+            raise
+        code = getattr(error, 'sqlite_errorcode', None)
+        if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+        raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
     except (UnicodeError, TypeError, ValueError, RecursionError):
         if strict:
             raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None

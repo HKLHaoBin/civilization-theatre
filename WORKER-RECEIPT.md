@@ -192,3 +192,42 @@ R5 constrained fix continuation: i2-fix-r5-20261129
 - `git diff --check` — exit 0.
 - No credentials, paid/live/model/browser/device/database service, CI, merge, or self-review was used; review status remains not-started.
 - Source/test/receipt commit and exact remote head are recorded only after the authorized push and PR readback; no unverified SHA is written here.
+
+R6 constrained fix continuation: i2-fix-r6-20261129
+
+- Preserved the existing `issue/i2` worktree and all prior I2/I3 source, tests,
+  receipt history, and untracked relay artifacts.
+- Extended the strict persisted-geography restore boundary through the
+  `_lc_geo_query(...).fetchone()` for `world_constants.value` and `sha256`.
+  Non-busy malformed UTF-8 fetch failures now become stable
+  `WorldError('INVALID_SNAPSHOT', ...)` in both cold and live restore; an
+  authoritative SQLite busy/locked code remains `EXECUTION_STORAGE_BUSY`.
+- Removed exception-text matching for `locked`/`busy` from snapshot-row
+  classification. `_lc_root_row()` now uses only the SQLite error code/base
+  code, so malformed snapshot text containing `busy` remains
+  `INVALID_SNAPSHOT` and cannot enter the storage-busy retry domain.
+- Added focused regressions for malformed UTF-8 in persisted geography value
+  and digest fields across cold/live restore, plus malformed snapshot text
+  containing `busy` across cold/live restore.
+
+R6 local validation
+
+- `app.tests.test_i2_cold_import` — 20 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 7 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- Focused actor/coordinator heartbeat and server bounded-run selectors — 6
+  tests passed.
+- `python3 -B -m py_compile` for the changed source/test set and preserved
+  I2/I3 modules — exit 0.
+- `git diff --check` — exit 0.
+- No independent review or self-review, merge, CI, product generation, live/
+  paid/model/browser/device operation, or external service/database call was
+  used for validation.
+
+R6 external delivery
+
+- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
+  after the authorized push and PR readback; no unverified SHA is written here.
+- PR #16 remains open at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Review status: not-started; no merge or self-review was performed.

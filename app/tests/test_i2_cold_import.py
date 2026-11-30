@@ -201,6 +201,60 @@ class I2ColdImportTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
                 self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
 
+    def test_malformed_utf8_persisted_geography_fields_are_invalid_for_cold_and_live_restore(self):
+        scenario_path = ROOT / 'data/scenarios/military-v1-iron-4.json'
+        source = self.base / 'malformed-geography-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+
+        cases = (('value', b'\xff{'), ('sha256', b'\xffbusy'))
+        for field, raw in cases:
+            for label in ('cold', 'live'):
+                with self.subTest(field=field, path=label):
+                    path = self.base / f'malformed-geography-{field}-{label}.sqlite'
+                    shutil.copyfile(source, path)
+                    with closing(sqlite3.connect(path)) as db:
+                        db.execute('DROP TRIGGER constants_no_update')
+                        db.execute(
+                            f"UPDATE world_constants SET {field}=CAST(? AS TEXT) WHERE key='geography'",
+                            (sqlite3.Binary(raw),),
+                        )
+                        db.execute("CREATE TRIGGER constants_no_update BEFORE UPDATE ON world_constants BEGIN SELECT RAISE(ABORT, 'immutable world constants'); END")
+                        db.commit()
+                    world = WorldStore(path, scenario_path=scenario_path)
+                    with self.assertRaises(WorldError) as error:
+                        if label == 'cold':
+                            world.initialize()
+                        else:
+                            world._mutate(lambda current, db: None)
+                    self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                    self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
+
+    def test_malformed_snapshot_busy_text_is_invalid_without_storage_retry(self):
+        scenario_path = ROOT / 'data/scenarios/iron-4.json'
+        source = self.base / 'busy-text-source.sqlite'
+        WorldStore(source, scenario_path=scenario_path).initialize()
+
+        for label in ('cold', 'live'):
+            with self.subTest(path=label):
+                path = self.base / f'busy-text-{label}.sqlite'
+                shutil.copyfile(source, path)
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute('DROP TRIGGER snapshots_no_update')
+                    db.execute(
+                        'UPDATE snapshots SET state=CAST(? AS TEXT) WHERE seq=1',
+                        (sqlite3.Binary(b'\xffbusy'),),
+                    )
+                    db.execute("CREATE TRIGGER snapshots_no_update BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT, 'immutable snapshots'); END")
+                    db.commit()
+                world = WorldStore(path, scenario_path=scenario_path)
+                with self.assertRaises(WorldError) as error:
+                    if label == 'cold':
+                        world.initialize()
+                    else:
+                        world._mutate(lambda current, db: None)
+                self.assertEqual(error.exception.code, 'INVALID_SNAPSHOT')
+                self.assertNotIsInstance(error.exception, sqlite3.OperationalError)
+
     def test_structurally_invalid_json_roots_are_invalid_snapshot_before_scenario_checks(self):
         scenario_path = ROOT / 'data/scenarios/iron-4.json'
         roots = ('{}', '[]', 'null', '"not-a-world"', '0', 'true', '{"_config":{}}')
