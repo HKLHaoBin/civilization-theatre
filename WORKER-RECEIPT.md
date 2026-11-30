@@ -444,4 +444,10 @@ Unverified layers and blockers
 - Existing baseline blockers recorded in the preserved I1/I3/I5/I6 receipt history remain unchanged.
 
 External delivery
-- Pending the source/test/receipt commit, push, PR #15 update, and exact remote/PR readback. The required stage JSON remains absent until those values are independently verified.
+- R6 source/test/receipt commit: `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`.
+- `git push origin issue/i6` — exit 0; remote advanced `7dcc001..dcd3dbb`.
+- `git ls-remote origin refs/heads/issue/i6` — returned `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`.
+- `gh pr edit 15 -R HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr15-body-fix-r6.md` — exit 0; returned `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- `gh pr view 15 -R HKLHaoBin/civilization-theatre` readback after the R6 push/body update — PR 15 open, base `main` at `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, head `issue/i6` at `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
+- This final receipt update is delivered in a follow-up receipt commit; its remote head is read back again before the required stage JSON is written.
+- No merge or self-review was performed.
