@@ -60,6 +60,7 @@ _CRISIS_MESSAGE_KEYS = frozenset((
 _CRISIS_MESSAGE_STATUSES = frozenset((
     'scheduled', 'sent', 'delivered', 'responded',
     'delivery_refused', 'cancelled_by_death'))
+_ECONOMY_MAX = 2**63 - 1
 
 
 class ReplayArchiveError(ValueError):
@@ -209,6 +210,11 @@ def _finite_number(value):
         return False
 
 
+def _economy_quantity(value):
+    """Match the producer's bounded non-negative integer material contract."""
+    return type(value) is int and 0 <= value <= _ECONOMY_MAX
+
+
 def _validate_events(events):
     if type(events) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -344,7 +350,7 @@ def _validate_economy_state(state, place_ids):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     for values in materials.values():
         if (type(values) is not dict or set(values) != resources
-                or any(not _finite_number(value) or value < 0
+                or any(not _economy_quantity(value)
                        for value in values.values())):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
@@ -359,8 +365,26 @@ def _validate_economy_state(state, place_ids):
                 or task['place_id'] not in place_ids
                 or type(task['reserved_inputs']) is not dict
                 or any(type(resource) is not str or resource not in resources
-                       or not _finite_number(value) or value < 0
+                       or not _economy_quantity(value)
                        for resource, value in task['reserved_inputs'].items())):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
+def _validate_economy_history(states):
+    """Keep economy resource keys stable across the complete snapshot history."""
+    expected = None
+    for _sequence, state in states:
+        economy = state.get('economy')
+        if economy is None:
+            continue
+        schema = (
+            frozenset(economy['units']),
+            frozenset((place_id, frozenset(values))
+                      for place_id, values in economy['materials'].items()),
+        )
+        if expected is None:
+            expected = schema
+        elif schema != expected:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
@@ -996,6 +1020,7 @@ def _validate_database(path, world_id, *, strict, immutable=False):
                 validated_states.append((sequence, state))
                 expected += 1
             _validate_place_history(validated_states)
+            _validate_economy_history(validated_states)
             _validate_trace_tables(db, validated_states, world_id)
     except ReplayArchiveError:
         raise

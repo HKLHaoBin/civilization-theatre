@@ -1,3 +1,16 @@
+# Issue #4 constrained fix/re-review R14
+
+- Stage: `i4-fix-r14-20261202`; child session: `local-4e22ba41526dd2f95641f268118db04315ddd17530d1842492f50832a8c5cddc`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `96bee05807ae1f148387c2806f0628961bca6f3c`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` remains the requested base and is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied economy history/schema/number-boundary gaps in `app/replay_archive.py`: economy `units` and per-place `materials` resource-key schemas must remain stable across all admitted snapshots before trace-table validation; material and reserved-input quantities now require the producer's exact non-negative integer range `0..2**63-1`, rejecting finite floats such as `1e308` and oversized integers as stable `INCOMPATIBLE_ARCHIVE` before readiness.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for later resource-key addition/removal with committed trace rows and for huge-float/above-maximum material and reserved-input values across strict and legacy manifests.
+- Entry control run reproduced the supplied gaps: the two new methods exited 1 with 12 expected assertion failures before the source fix; the post-fix focused run passed both methods and all 12 subtests.
+- Permitted checks after the fix: `app.tests.test_issue4_replay_contract` passed 41 tests; `app.tests.test_server app.tests.test_web_assets` passed 12 tests; the frontend card-validation regression passed 3 checks; `py_compile` for the replay/archive/server/world/adjudicator/source-test files, Node syntax checks for `app/web/app.js` and `app/web/settings.js`, and `git diff --check` exited 0.
+- The candidate source/test diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
+- Source/tests/receipt delivery and final PR readback are pending the verified commit/push; the completion relay will be written only after exact remote-head and PR readback.
+
 # Issue #4 constrained fix/re-review R13
 
 - Stage: `i4-fix-r13-20261202`; child session: `local-10afc3444c7827fe4bbdefd0256d977b30ec8339ff1be7dc1b6139bb469ae590`.
