@@ -1,3 +1,14 @@
+# Issue #4 constrained fix/re-review R8
+
+- Stage: `i4-fix-r8-20261201`; child session: `local-322fe1ced42ed3706e6e9618ff75a86e7006c76ed342bccba6ff36b7802dbe7c`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `5e89a82f2c3c37badd4ba982ad425afc58f67095`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R8 archive history/state-integrity gaps: due-bearing committed trace effects now require a validated queue in every replay snapshot, producer timelines enforce proposal/decision/commit visibility order and latest decision versions, place IDs and route references remain stable across snapshots, optional crisis ledgers and crisis-tagged private messages are validated before readiness, and military config/state mirrors remain frozen to genesis.
+- Preserved previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for legacy due-bearing traces without queues, impossible trace visibility/version histories, replaced place IDs, late military activation, malformed crisis messages, and invalid crisis private-message references.
+- Permitted checks: all 34 Issue #4 contract methods passed across the route, admission, and forward-card/supervisor selectors; the combined admission rerun hit an environment timeout after 19 completed, then the remaining selectors passed individually. `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery commit, push, PR comment, and exact remote readback are recorded below after delivery.
+
 # Issue #4 constrained fix/re-review R7
 
 - Stage: `i4-fix-r7-20261201`; child session: `local-c72b5cb644326b0b4848bd273975b478c6708b9bc72ede7ea4f72235f29780c8`.

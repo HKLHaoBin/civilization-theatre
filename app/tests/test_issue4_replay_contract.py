@@ -283,6 +283,24 @@ class ReplayAdmissionContractTests(unittest.TestCase):
             db.commit()
         self.fixture._write_manifest(legacy=legacy)
 
+    def _rewrite_fixture_states_by_sequence(self, mutate, *, legacy=False):
+        for suffix in ('-wal', '-shm', '-journal'):
+            path = Path(str(self.fixture.db) + suffix)
+            if path.exists() or path.is_symlink():
+                path.unlink()
+        if self.fixture.db.exists():
+            self.fixture.db.unlink()
+        self.fixture._write_database()
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            rows = db.execute('SELECT seq,state FROM snapshots').fetchall()
+            for sequence, raw in rows:
+                state = json.loads(raw)
+                mutate(state, sequence)
+                db.execute('UPDATE snapshots SET state=? WHERE seq=?',
+                           (json.dumps(state, ensure_ascii=False, sort_keys=True), sequence))
+            db.commit()
+        self.fixture._write_manifest(legacy=legacy)
+
     def test_invalid_and_incompatible_archives_refuse_before_service(self):
         from app.replay import make_replay_server
         original = json.loads(self.fixture.manifest.read_text(encoding='utf-8'))
@@ -455,6 +473,149 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
 
+    def test_legacy_due_bearing_committed_trace_requires_queue_before_ready(self):
+        from app.replay import make_replay_server
+        self._rewrite_fixture_states(lambda state: state.pop('queue'), legacy=True)
+        decision = {
+            'world_id': self.fixture.world_id, 'base_revision': 1,
+            'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+            'costs': [], 'benefits': [],
+            'effects': [{'action': 'investigate', 'due': 86400}],
+        }
+        receipt = {
+            'world_id': self.fixture.world_id, 'person_id': 'person-1',
+            'intent_id': 'intent-1', 'decision_version': 1, 'time': 0,
+            'effect': {'effects': [{'action': 'investigate', 'due': 86400}]},
+        }
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+            db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                       ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+            db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                       ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+            db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                       ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+            db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                ('intent-1', 'proposal', 0, 1),
+                ('intent-1', 'decision', 1, 1),
+                ('intent-1', 'commit', 1, 2)))
+            db.commit()
+        self.fixture._write_manifest(legacy=True)
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_trace_rows_require_causal_visibility_and_latest_version_before_ready(self):
+        from app.replay import make_replay_server
+
+        def install(decisions, timeline, receipt_version=1):
+            decision = decisions[0][2]
+            receipt = {
+                'world_id': self.fixture.world_id, 'person_id': 'person-1',
+                'intent_id': 'intent-1', 'decision_version': receipt_version,
+                'time': 0, 'effect': {'effects': [{'action': 'wait'}]},
+            }
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                db.executemany(
+                    'INSERT INTO dm_decisions VALUES (?,?,?)',
+                    [(intent_id, version, json.dumps(data, ensure_ascii=False))
+                     for intent_id, version, data in decisions])
+                db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', timeline)
+                db.commit()
+            self.fixture._write_manifest()
+
+        def decision(version=1):
+            return {
+                'world_id': self.fixture.world_id, 'base_revision': 1,
+                'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+                'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+            }
+
+        cases = (
+            ('commit same revision as decision',
+             [("intent-1", 1, decision())],
+             [('intent-1', 'proposal', 0, 1),
+              ('intent-1', 'decision', 1, 2),
+              ('intent-1', 'commit', 1, 2)], 1),
+            ('commit before visible decision',
+             [("intent-1", 1, decision())],
+             [('intent-1', 'proposal', 0, 1),
+              ('intent-1', 'decision', 1, 2),
+              ('intent-1', 'commit', 1, 1)], 1),
+            ('commit references stale decision version',
+             [("intent-1", 1, decision()),
+              ("intent-1", 2, {**decision(), 'base_revision': 2})],
+             [('intent-1', 'proposal', 0, 1),
+              ('intent-1', 'decision', 1, 1),
+              ('intent-1', 'decision', 2, 2),
+              ('intent-1', 'commit', 1, 2)], 1),
+        )
+        for label, decisions, timeline, receipt_version in cases:
+            with self.subTest(case=label):
+                self.fixture = Issue4ArchiveFixture(self)
+                install(decisions, timeline, receipt_version)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+        with self.subTest(case='causally ordered commit remains readable'):
+            self.fixture = Issue4ArchiveFixture(self)
+            install(
+                [('intent-1', 1, decision())],
+                [('intent-1', 'proposal', 0, 1),
+                 ('intent-1', 'decision', 1, 1),
+                 ('intent-1', 'commit', 1, 2)],
+                1)
+            server = make_replay_server(**self.fixture.kwargs())
+            server.server_close()
+
+    def test_place_ids_cannot_be_replaced_after_genesis(self):
+        from app.replay import make_replay_server
+
+        self._rewrite_fixture_states_by_sequence(
+            lambda state, sequence: (
+                state['places'][0].update(id='place-replaced'),
+                state['persons'][0].update(location='place-replaced'))
+            if sequence == 2 else None)
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+            decision = {
+                'world_id': self.fixture.world_id, 'base_revision': 1,
+                'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+                'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+            }
+            receipt = {
+                'world_id': self.fixture.world_id, 'person_id': 'person-1',
+                'intent_id': 'intent-1', 'decision_version': 1, 'time': 0,
+                'effect': {'effects': [{'action': 'wait'}]},
+            }
+            db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                       ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+            db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                       ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+            db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                       ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+            db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                ('intent-1', 'proposal', 0, 1),
+                ('intent-1', 'decision', 1, 1),
+                ('intent-1', 'commit', 1, 2)))
+            db.commit()
+        self.fixture._write_manifest()
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
     def test_durable_dm_rows_require_connected_intents_and_timeline_before_ready(self):
         from app.replay import make_replay_server
 
@@ -586,6 +747,105 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                         legacy=legacy)
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
+
+    def test_military_mirror_cannot_activate_after_genesis(self):
+        from app.replay import make_replay_server
+        declaration = {
+            'version': 'p08-standing-armies-v1',
+            'assumptions': '合成军事规则',
+            'armies': [{
+                'id': 'army-1', 'name': '测试军', 'country_id': 'country-1',
+                'location': 'place-1', 'strength': 10, 'grain': 0,
+            }],
+        }
+
+        def activate_late(state, sequence):
+            if sequence != 2:
+                return
+            state['_config']['military'] = declaration
+            state['military'] = {
+                'version': declaration['version'],
+                'rules': dict(declaration),
+                'control': {'place-1': 'country-1'},
+                'armies': [{**declaration['armies'][0], 'stance': 'field', 'journey': None}],
+                'records': [],
+            }
+
+        self._rewrite_fixture_states_by_sequence(activate_late)
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_crisis_overlay_requires_messages_and_private_reference_integrity(self):
+        from app.crisis import crisis_digest
+        from app.replay import make_replay_server
+
+        declaration = {
+            'version': 'p10-crisis-episode-v1', 'assumptions': '合成危机规则',
+            'episode_id': 'episode-1', 'seed': 1, 'country_ids': ['country-1'],
+            'decision_timeout_seconds': 10, 'extinction_policy': 'all-offices-vacant',
+            'stimuli': [],
+        }
+        config_countries = [{
+            'id': 'country-1',
+            'positions': [{'person_id': 'person-1'}, {'person_id': 'person-2'}],
+        }]
+
+        def crisis_ledger(messages):
+            return {
+                'version': declaration['version'], 'episode_id': declaration['episode_id'],
+                'seed': declaration['seed'], 'rules_sha256': crisis_digest(declaration),
+                'country_ids': ['country-1'], 'ordinal': 0,
+                'country_status': {'country-1': 'active'}, 'messages': messages,
+                'commands': [], 'responses': [], 'failures': [], 'artifacts': [],
+                'inheritances': [], 'transitions': [],
+            }
+
+        def configure_common(state):
+            state['_config'] = {
+                'countries': config_countries,
+                'crisis_episode': declaration,
+            }
+
+        with self.subTest(case='messages null'):
+            self._rewrite_fixture_states(
+                lambda state: (
+                    configure_common(state),
+                    state.update(_crisis=crisis_ledger(None), _crisis_payloads={})) )
+            with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                make_replay_server(**self.fixture.kwargs())
+
+        with self.subTest(case='private message points at the wrong crisis row'):
+            def configure_bad_reference(state):
+                configure_common(state)
+                state['persons'].append({
+                    'id': 'person-2', 'name': '测试副手', 'country_id': 'country-1',
+                    'office': 'finance', 'location': 'place-1',
+                    'card': Issue4ArchiveFixture._card('副手'),
+                    'card_version': 1, 'card_author': 'scenario',
+                })
+                state['_observations']['person-2'] = []
+                state['_messages']['person-2'] = [{
+                    'id': 'private-wrong-id', 'time': 0, 'from': 'person-1',
+                    'text': 'redacted crisis text',
+                    'crisis_message_id': 'crisis-message-1',
+                }]
+                message = {
+                    'id': 'crisis-message-1', 'stimulus_id': None, 'intent_id': None,
+                    'sender_person_id': 'person-1', 'recipient_person_id': 'person-2',
+                    'sender_country_id': 'country-1', 'recipient_country_id': 'country-1',
+                    'visibility': 'recipient', 'status': 'delivered',
+                    'message_time': 0, 'due_at': 10, 'destination': 'place-1',
+                    'command_id': None, 'response_id': None, 'delivered_at': 0,
+                    'decision_due_at': 20, 'terminal_reason': None,
+                    'resolved_revision': None, 'cause_ref': {},
+                }
+                state.update(
+                    _crisis=crisis_ledger([message]),
+                    _crisis_payloads={'crisis-message-1': 'redacted crisis text'})
+
+            self._rewrite_fixture_states(configure_bad_reference)
+            with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                make_replay_server(**self.fixture.kwargs())
 
     def test_auxiliary_observation_state_refuses_missing_config_and_military(self):
         from app.replay import make_replay_server
