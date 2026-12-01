@@ -184,4 +184,21 @@ app.dispose();
 assert.equal(unhandled, undefined, 'blank card submission must not create an unhandled rejection');
 assert.match(document.getElementById('card-feedback').textContent, /非空字符串/);
 assert.equal(writes.length, 0, 'local validation must reject before POST');
-console.log('issue4 frontend blank-card regression: 1 passed');
+assert.equal(document.getElementById('card-fields').disabled, false, 'local validation must keep the editor enabled');
+assert.equal(document.getElementById('save-card').disabled, false, 'local validation must keep the save control enabled');
+
+for (const field of fields.values()) field.value = 'x'.repeat(2001);
+await document.getElementById('card-form').fire('submit');
+for (let index = 0; index < 12; index++) await Promise.resolve();
+assert.match(document.getElementById('card-feedback').textContent, /非空字符串/);
+assert.equal(writes.length, 0, 'overlong local validation must reject before POST');
+assert.equal(document.getElementById('card-fields').disabled, false, 'overlong validation must keep the editor enabled');
+assert.equal(document.getElementById('save-card').disabled, false, 'overlong validation must keep the save control enabled');
+
+for (const field of fields.values()) field.value = '有效修改';
+await document.getElementById('card-form').fire('submit');
+for (let index = 0; index < 12; index++) await Promise.resolve();
+assert.equal(writes.length, 1, 'the genuine request failure must reach the server boundary');
+assert.equal(document.getElementById('card-fields').disabled, true, 'server failure must use the generic unhealthy path');
+assert.equal(document.getElementById('save-card').disabled, true, 'server failure must disable writes');
+console.log('issue4 frontend card-validation regression: 3 passed');

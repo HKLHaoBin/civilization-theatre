@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R6
+
+- Stage: `i4-fix-r6-20261201`; child session: `local-2651621ebc35175b7f75a4d45946a6bfae028112684e1066c33fc5bea8d44be4`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `41fc786b8cbac6fa91a6a006dfbdb00f0b31e5b1`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R6 findings: replay admission now checks route-required `status`/`_config`, validates supplied lifecycle and military observation structures, and validates optional dm_proposals/dm_decisions/dm_timeline schemas, joined rows, decision JSON, and receipt shapes before readiness. Legacy archives use the same required route fields.
+- Added focused redacted regressions for missing DM columns/rows, missing `_config`, malformed military state, legacy missing `status`, and a valid trace-table route. Frontend coverage now proves blank and overlong card validation keeps the editor healthy without a POST, while a genuine request failure still uses the generic unhealthy path.
+- Preserved post-read digest fencing, WAL/SHM/journal immutability, manifest attestation, strict archive refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 24 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend card-validation regression exit 0; 3 checks passed. Node syntax, `py_compile`, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/web/app.js`, `app/tests/test_issue4_replay_contract.py`, `app/tests/test_issue4_frontend.mjs`, and this receipt. Source delivery and PR readback are recorded below after push; review remains `not-started`.
+
 # Issue #4 constrained fix/re-review R5
 
 - Stage: `i4-fix-r5-20261201`; child session: `local-cb66e706c6252a3ec6e5ff3825fd59b55b88db403d63e15043dfc38f0f6f20ea`.

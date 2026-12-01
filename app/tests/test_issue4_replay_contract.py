@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 import uuid
+from typing import cast
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -185,6 +186,34 @@ class ReplayRouteContractTests(ReplayHTTPMixin, unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
 
+    def test_valid_trace_tables_remain_readable(self):
+        decision = {
+            'world_id': self.fixture.world_id, 'base_revision': 1,
+            'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+            'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+        }
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+            db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                       ('intent-1', 'person-1', '{}', None))
+            db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                       ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+            db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                       ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+            db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                ('intent-1', 'proposal', 0, 1), ('intent-1', 'decision', 1, 1)))
+            db.commit()
+        self.fixture._write_manifest()
+        self.start_server(self.fixture)
+        status, state, _ = self.request('/api/state')
+        self.assertEqual(status, 200)
+        state = cast(dict, state)
+        self.assertEqual(state['causality']['proposals'][0]['intent_id'], 'intent-1')
+        self.assertEqual(state['causality']['proposals'][0]['decisions'][0]['status'], 'stale')
+
     def test_snapshot_read_rechecks_archive_before_serving_response(self):
         self.start_server(self.fixture)
         world = getattr(self.server, 'replay_world')
@@ -333,6 +362,53 @@ class ReplayAdmissionContractTests(unittest.TestCase):
     def test_shared_route_state_validation_rejects_legacy_missing_time_before_ready(self):
         from app.replay import make_replay_server
         self._rewrite_fixture_states(lambda state: state.pop('time'), legacy=True)
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_trace_tables_require_route_columns_and_joined_rows_before_ready(self):
+        from app.replay import make_replay_server
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER);')
+            db.commit()
+        self.fixture._write_manifest()
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+        self.fixture = Issue4ArchiveFixture(self)
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+            db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                       ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+            db.execute('INSERT INTO dm_timeline VALUES (?,?,?,?)',
+                       ('intent-1', 'proposal', 0, 1))
+            db.execute('INSERT INTO dm_timeline VALUES (?,?,?,?)',
+                       ('intent-1', 'decision', 1, 1))
+            db.commit()
+        self.fixture._write_manifest()
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_auxiliary_observation_state_refuses_missing_config_and_military(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('missing config', lambda state: state.pop('_config')),
+            ('malformed military', lambda state: state.update(military={'armies': [None]})),
+        )
+        for label, mutate in cases:
+            with self.subTest(case=label):
+                self._rewrite_fixture_states(mutate)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+    def test_legacy_archive_requires_status_before_ready(self):
+        from app.replay import make_replay_server
+        self._rewrite_fixture_states(lambda state: state.pop('status'), legacy=True)
         with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
             make_replay_server(**self.fixture.kwargs())
 

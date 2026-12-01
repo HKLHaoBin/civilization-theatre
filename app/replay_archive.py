@@ -22,7 +22,7 @@ _REQUIRED_TABLES = frozenset(('snapshots', 'intents'))
 _REQUIRED_STATE_KEYS = frozenset({
     'world_id', 'revision', 'time', 'horizon', 'status', 'mode',
     'countries', 'places', 'persons', 'events', 'queue', 'in_transit',
-    'ledger', 'pathology', '_observations', '_messages',
+    'ledger', 'pathology', '_config', '_observations', '_messages',
 })
 _CARD_KEYS = frozenset(('values', 'interests', 'risk', 'mission'))
 _SIDECAR_SUFFIXES = ('-wal', '-shm', '-journal')
@@ -33,9 +33,20 @@ _PUBLIC_COUNTRY_KEYS = frozenset(('id', 'name', 'color'))
 _PUBLIC_PLACE_KEYS = frozenset((
     'id', 'name', 'country_id', 'population', 'grain', 'x', 'y', 'neighbors'))
 _ROUTE_STATE_KEYS = frozenset((
-    'time', 'countries', 'places', 'persons', 'events',
-    '_observations', '_messages'))
+    'time', 'status', 'countries', 'places', 'persons', 'events',
+    '_config', '_observations', '_messages'))
 _EVENT_KEYS = frozenset(('id', 'time', 'kind', 'text'))
+_TRACE_TABLES = frozenset(('dm_proposals', 'dm_decisions', 'dm_timeline'))
+_TRACE_COLUMNS = {
+    'snapshots': frozenset(('seq', 'state')),
+    'intents': frozenset(('id', 'person', 'payload', 'receipt')),
+    'dm_proposals': frozenset(('intent_id', 'world_id', 'person_id', 'text')),
+    'dm_decisions': frozenset(('intent_id', 'version', 'data')),
+    'dm_timeline': frozenset(('intent_id', 'kind', 'version', 'visible_from')),
+}
+_TRACE_DECISION_KEYS = frozenset((
+    'world_id', 'base_revision', 'ruling', 'reason', 'goal',
+    'costs', 'benefits', 'effects'))
 
 
 class ReplayArchiveError(ValueError):
@@ -287,11 +298,135 @@ def _validate_private_state(state, person_ids):
                     raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
+def _validate_military_state(state):
+    """Validate the military projection used by WorldStore observation reads."""
+    config = state['_config']
+    declared = config.get('military')
+    if declared is not None and type(declared) is not dict:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    supplied_present = 'military' in state
+    supplied = state.get('military')
+    if supplied_present and supplied is None:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if declared is None and supplied_present:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if declared is not None and not supplied_present:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if not supplied_present:
+        return
+    if type(supplied) is not dict or not {
+            'version', 'rules', 'control', 'armies', 'records'} <= set(supplied):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    rules = supplied['rules']
+    if (type(rules) is not dict or type(rules.get('version')) is not str
+            or not _nonempty_text(rules['version'])
+            or type(rules.get('armies')) is not list):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    countries = {country['id'] for country in state['countries']}
+    places = {place['id'] for place in state['places']}
+    initial = {}
+    for army in rules['armies']:
+        if (type(army) is not dict
+                or not {'id', 'name', 'country_id', 'location', 'strength', 'grain'} <= set(army)
+                or not _nonempty_text(army['id'])
+                or army['id'] in initial
+                or not _nonempty_text(army['name'])
+                or army['country_id'] not in countries
+                or army['location'] not in places
+                or any(type(army[key]) is not int or army[key] < 0
+                       for key in ('strength', 'grain'))):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        initial[army['id']] = army
+    armies = supplied['armies']
+    if type(armies) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    seen = set()
+    for army in armies:
+        if (type(army) is not dict
+                or not {'id', 'name', 'country_id', 'location', 'strength', 'grain',
+                        'stance', 'journey'} <= set(army)
+                or not _nonempty_text(army['id'])
+                or army['id'] in seen
+                or army['id'] not in initial
+                or army['name'] != initial[army['id']]['name']
+                or army['country_id'] != initial[army['id']]['country_id']
+                or any(type(army[key]) is not int or army[key] < 0
+                       for key in ('strength', 'grain'))
+                or army['stance'] not in ('field', 'garrison', 'marching')):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        location = army['location']
+        journey = army['journey']
+        if journey is None:
+            if location not in places:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif (type(journey) is not dict
+              or not {'from', 'to', 'route', 'departed_at', 'due', 'node', 'cause_id'} <= set(journey)
+              or location is not None
+              or army['stance'] != 'marching'
+              or journey['from'] not in places or journey['to'] not in places
+              or type(journey['route']) is not list or len(journey['route']) < 2
+              or journey['route'][0] != journey['from']
+              or journey['route'][-1] != journey['to']
+              or any(place_id not in places for place_id in journey['route'])
+              or type(journey['departed_at']) is not int
+              or type(journey['due']) is not int
+              or journey['departed_at'] < 0 or journey['departed_at'] > journey['due']
+              or not _nonempty_text(journey['cause_id'])
+              or type(journey['node']) is not dict):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        seen.add(army['id'])
+    if set(seen) != set(initial):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    control = supplied['control']
+    if (type(control) is not dict or set(control) != places
+            or any(control[place_id] not in countries for place_id in places)):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    records = supplied['records']
+    if type(records) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    record_ids = set()
+    event_ids = {event['id'] for event in state['events']}
+    for record in records:
+        if (type(record) is not dict
+                or not {'event_id', 'army_id', 'kind', 'troops', 'grain',
+                        'place_id', 'controller'} <= set(record)
+                or not _nonempty_text(record['event_id'])
+                or record['event_id'] in record_ids
+                or record['event_id'] not in event_ids
+                or record['army_id'] not in seen
+                or record['kind'] not in ('supply', 'rations', 'battle', 'control')
+                or record['place_id'] not in places
+                or any(type(record[key]) is not int or record[key] < 0
+                       for key in ('troops', 'grain'))
+                or (record['controller'] is not None
+                    and record['controller'] not in countries)):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        record_ids.add(record['event_id'])
+
+
+def _validate_auxiliary_state(state, person_ids, genesis):
+    """Reject raw state that would fail WorldStore observation preparation."""
+    if type(state.get('_config')) is not dict:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    _validate_military_state(state)
+    try:
+        from .world import _lifecycle_shape
+        _lifecycle_shape(state, genesis)
+    except Exception:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+    if '_lifecycle' in state and type(state['_lifecycle']) is not dict:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if set(state['_observations']) != person_ids or set(state['_messages']) != person_ids:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_route_state(state):
     """Validate the common state shape consumed by replay read routes."""
     if type(state) is not dict or not _ROUTE_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if type(state['time']) is not int or state['time'] < 0:
+    if (type(state['time']) is not int or state['time'] < 0
+            or type(state['status']) is not str or not state['status'].strip()
+            or type(state['_config']) is not dict):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     if any(type(state[key]) is not list
            for key in ('countries', 'places', 'persons', 'events')):
@@ -303,6 +438,7 @@ def _validate_route_state(state):
     _validate_events(state['events'])
     _validate_edges(state)
     _validate_private_state(state, person_ids)
+    return person_ids
 
 
 def _validate_state(state, sequence, world_id):
@@ -322,7 +458,7 @@ def _validate_state(state, sequence, world_id):
     for key in ('ledger', 'pathology', '_observations', '_messages'):
         if type(state[key]) is not dict:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    _validate_route_state(state)
+    return _validate_route_state(state)
 
 
 def _validate_legacy_state(state, sequence, world_id):
@@ -334,7 +470,132 @@ def _validate_legacy_state(state, sequence, world_id):
     persons = state.get('persons')
     if type(persons) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    _validate_route_state(state)
+    return _validate_route_state(state)
+
+
+def _table_columns(db, table):
+    return {row[0] for row in db.execute(
+        'SELECT name FROM pragma_table_info(?)', (table,))}
+
+
+def _validate_trace_decision(raw):
+    try:
+        decision = _strict_json(raw)
+    except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+    if (type(decision) is not dict or not _TRACE_DECISION_KEYS <= set(decision)
+            or not _nonempty_text(decision['world_id'])
+            or type(decision['base_revision']) is not int
+            or decision['base_revision'] < 1
+            or not _nonempty_text(decision['reason'])
+            or not _nonempty_text(decision['goal'])
+            or type(decision['costs']) is not list
+            or type(decision['benefits']) is not list
+            or type(decision['effects']) is not list
+            or any(type(effect) is not dict for effect in decision['effects'])):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if decision['ruling'] not in ('大失败', '失败', '成功', '大成功'):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(not _nonempty_text(text) for text in decision['costs'] + decision['benefits']):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    return decision
+
+
+def _validate_trace_tables(db, states, world_id):
+    """Validate optional adjudication tables before replay readiness."""
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if not (_TRACE_TABLES & tables):
+        return
+    if not _TRACE_TABLES <= tables:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for table, required in _TRACE_COLUMNS.items():
+        if not required <= _table_columns(db, table):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    people_by_revision = {
+        sequence: {person['id'] for person in state['persons']}
+        for sequence, state in states}
+    max_revision = states[-1][0]
+    proposal_rows = {}
+    for intent_id, row_world, person_id, text in db.execute(
+            'SELECT intent_id,world_id,person_id,text FROM dm_proposals'):
+        if (not _nonempty_text(intent_id) or intent_id in proposal_rows
+                or row_world != world_id or not _nonempty_text(person_id)
+                or not _nonempty_text(text)):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        proposal_rows[intent_id] = (person_id, text)
+
+    decision_rows = {}
+    for intent_id, version, raw in db.execute(
+            'SELECT intent_id,version,data FROM dm_decisions'):
+        key = (intent_id, version)
+        if (not _nonempty_text(intent_id) or type(version) is not int or version < 1
+                or key in decision_rows):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        decision = _validate_trace_decision(raw)
+        if decision['world_id'] != world_id:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        decision_rows[key] = decision
+
+    timeline_rows = {}
+    for intent_id, kind, version, visible_from in db.execute(
+            'SELECT intent_id,kind,version,visible_from FROM dm_timeline'):
+        key = (intent_id, kind, version)
+        if (not _nonempty_text(intent_id) or kind not in ('proposal', 'decision', 'commit')
+                or type(version) is not int
+                or (kind == 'proposal' and version != 0)
+                or (kind in ('decision', 'commit') and version < 1)
+                or type(visible_from) is not int or not 1 <= visible_from <= max_revision
+                or key in timeline_rows):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        timeline_rows[key] = visible_from
+
+    for (intent_id, kind, version), visible_from in timeline_rows.items():
+        if kind == 'proposal':
+            proposal = proposal_rows.get(intent_id)
+            if proposal is None:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            person_id, _text = proposal
+            if any(person_id not in people for seq, people in people_by_revision.items()
+                   if seq >= visible_from):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif kind == 'decision' and (intent_id, version) not in decision_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif kind == 'commit' and intent_id not in proposal_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    for (intent_id, version) in decision_rows:
+        if (intent_id, 'decision', version) not in timeline_rows:
+            continue
+        if intent_id not in proposal_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    intent_rows = {
+        row[0]: row for row in db.execute(
+            'SELECT id,person,payload,receipt FROM intents')}
+    for intent_id, (person_id, _text) in proposal_rows.items():
+        row = intent_rows.get(intent_id)
+        if row is None or row[1] != person_id or row[3] is None:
+            continue
+        try:
+            decoded = _strict_json(row[3])
+        except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+        if type(decoded) is not dict:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        if any(key in decoded and not _nonempty_text(decoded[key])
+               for key in ('world_id', 'person_id', 'intent_id')):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        if 'time' in decoded and (type(decoded['time']) is not int or decoded['time'] < 0):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        effect = decoded.get('effect')
+        if effect is not None and type(effect) is not dict:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        if type(effect) is dict and 'effects' in effect:
+            if (type(effect['effects']) is not list
+                    or any(type(item) is not dict for item in effect['effects'])):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
 def _validate_database(path, world_id, *, strict, immutable=False):
@@ -345,11 +606,17 @@ def _validate_database(path, world_id, *, strict, immutable=False):
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             if not _REQUIRED_TABLES <= tables:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            if not _TRACE_COLUMNS['snapshots'] <= _table_columns(db, 'snapshots'):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            if not _TRACE_COLUMNS['intents'] <= _table_columns(db, 'intents'):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             rows = db.execute(
                 'SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
             if not rows:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             expected = 1
+            validated_states = []
+            genesis = None
             for sequence, raw in rows:
                 if type(sequence) is not int or sequence != expected or type(raw) is not str:
                     raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -358,15 +625,15 @@ def _validate_database(path, world_id, *, strict, immutable=False):
                 except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
                     raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
                 if strict:
-                    _validate_state(state, sequence, world_id)
+                    person_ids = _validate_state(state, sequence, world_id)
                 else:
-                    _validate_legacy_state(state, sequence, world_id)
+                    person_ids = _validate_legacy_state(state, sequence, world_id)
+                if genesis is None:
+                    genesis = state
+                _validate_auxiliary_state(state, person_ids, genesis)
+                validated_states.append((sequence, state))
                 expected += 1
-            # A SELECT-only schema check catches an archive copied from an
-            # incompatible world without issuing PRAGMA/DDL side effects.
-            columns = {row[1] for row in db.execute('SELECT * FROM pragma_table_info(?)', ('snapshots',))}
-            if columns and not {'seq', 'state'} <= columns:
-                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            _validate_trace_tables(db, validated_states, world_id)
     except ReplayArchiveError:
         raise
     except (OSError, sqlite3.Error, TypeError, ValueError):
