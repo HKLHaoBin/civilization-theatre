@@ -1828,12 +1828,13 @@ def _p04_current_projection_owned(read, state):
 
 
 def _p04_current_projection(read, state):
-    from .world import _lc_value_memory
+    from .world import _lc_geo1133_direct_input, _lc_value_memory
     memory = _lc_value_memory(read)
     if memory is None:
         return _p04_current_projection_legacy(read, state)
-    return _lifecycle_value_invoke(_p04_current_projection_owned, (read, state),
-        memory=memory, inputs=(state,), direct_factor=2)
+    dynamic = _lc_geo1133_direct_input(state)
+    return _lifecycle_value_invoke(_p04_current_projection_owned, (read, dynamic),
+        memory=memory, inputs=(dynamic,), direct_factor=2)
 
 
 def _lc_cold1136_p04_rows(db, sql, params, *, table, first):
@@ -3847,11 +3848,14 @@ def _c0_open_window_material(world, storage, identity, capsule, material, coordi
         if type(previous_ordinal) is not int or not 0 <= previous_ordinal < MAX_INT:
             unproven()
         ordinal = previous_ordinal+1
-        world._restore_geography(db, state)
+        from .world import _lc_root_json
+        baseline = _lc_root_json(
+            db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+            _include_geography=False)
+        world._restore_geography(db, state, _frozen_baseline=baseline)
         base = state['revision']
         world._advance_state(state, db, world._p04_target(state))
         roster = world._p04_open(state)
-        baseline = json.loads(db.execute('SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
         world._check_frozen_pathology(state, baseline)
         world._check_frozen_p04(state, baseline)
         state['revision'] += 1
@@ -4622,16 +4626,21 @@ class _LifecycleJSONScan:
     def string(self):
         self.offset += 1
         points = 0
+        pending_high = False
         while self.offset < self.length:
             char = self.raw[self.offset]
             self.offset += 1
             if char == '"':
+                if pending_high:
+                    raise ValueError('unpaired lifecycle JSON Unicode surrogate')
                 self.charge += 80 + 4 * points
                 self.wire += 2 + 6 * points
                 self.nodes += 1
                 return
             if ord(char) < 32:
                 raise ValueError('control character in lifecycle JSON')
+            if 0xD800 <= ord(char) <= 0xDFFF:
+                raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
             if char == '\\':
                 if self.offset == self.length:
                     raise ValueError('unterminated lifecycle JSON escape')
@@ -4639,10 +4648,22 @@ class _LifecycleJSONScan:
                 self.offset += 1
                 if char == 'u':
                     point = self.hex4()
-                    # Surrogates are accepted by stdlib's string parser.
-                    # Canonical UTF8 validation happens after all parser hooks.
+                    if 0xD800 <= point <= 0xDBFF:
+                        if pending_high:
+                            raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+                        pending_high = True
+                    elif 0xDC00 <= point <= 0xDFFF:
+                        if not pending_high:
+                            raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+                        pending_high = False
+                    elif pending_high:
+                        raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
                 elif char not in '"\\/bfnrt':
                     raise ValueError('invalid lifecycle JSON escape')
+                elif pending_high:
+                    raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
+            elif pending_high:
+                raise UnicodeError('unpaired lifecycle JSON Unicode surrogate')
             points += 1
         raise ValueError('unterminated lifecycle JSON string')
 
@@ -4785,7 +4806,7 @@ def _lifecycle_json_constant(value):
     raise ValueError('non-finite lifecycle JSON constant')
 
 
-def _lifecycle_json_borrow(raw, *, memory, role):
+def _lifecycle_json_borrow(raw, *, memory, role, graph_prepaid=False):
     """Preflight grammar/UTF8, then prepay graph+decoder+canonical scratch."""
     if type(memory) is not _LifecycleLiveLedger or type(role) is not str:
         raise _LifecycleLiveLimit('foreign lifecycle JSON allocation')
@@ -4799,7 +4820,9 @@ def _lifecycle_json_borrow(raw, *, memory, role):
         if scan.offset != scan.length:
             raise ValueError('extra lifecycle JSON data')
         loan = _LifecycleValueLoan(memory, memory.hold(scan.charge + 256, role + ':value'))
-        scratch = memory.hold(4096 + 256 * scan.nodes + 16 * scan.wire, role + ':decode-canonical')
+        graph_scratch = 0 if graph_prepaid else 256 * scan.nodes
+        text_scratch = 4 * scan.wire if graph_prepaid else 16 * scan.wire
+        scratch = memory.hold(4096 + graph_scratch + text_scratch, role + ':decode-canonical')
         value = json.loads(raw, object_pairs_hook=_lifecycle_json_pairs,
                            parse_constant=_lifecycle_json_constant)
         canonical = _json(value)
@@ -4926,7 +4949,7 @@ def _lifecycle_hash_owned(value, *, memory):
     return digest
 
 
-def _lifecycle_canonical_borrow(value, *, memory, role):
+def _lifecycle_canonical_borrow(value, *, memory, role, graph_prepaid=False):
     """Internal canonical string loan for original byte-sensitive comparisons."""
     if type(memory) is not _LifecycleLiveLedger or type(role) is not str:
         raise _LifecycleLiveLimit('foreign lifecycle canonical allocation')
@@ -4935,7 +4958,8 @@ def _lifecycle_canonical_borrow(value, *, memory, role):
     try:
         charge, wire, nodes = _lifecycle_value_price(value, memory)
         loan = _LifecycleValueLoan(memory, memory.hold(4 * wire + 256, role + ':text'))
-        scratch = memory.hold(4096 + 256 * nodes + 16 * wire, role + ':canonical')
+        graph_scratch = 0 if graph_prepaid else 256 * nodes
+        scratch = memory.hold(4096 + graph_scratch + 16 * wire, role + ':canonical')
         loan.value = _json(value)
         value = None
     except BaseException:

@@ -24,7 +24,8 @@ import uuid
 import time
 from .execution import ExecutionPermit
 from .disease import pathology_digest, contact_mechanism_digest, CONTACT_RUNTIME
-from .scenario import validate_scenario, scenario_digest, ScenarioError, load_scenario
+from .scenario import (validate_scenario, scenario_digest, source_digest,
+                       ScenarioError, load_scenario, _strict_json_loads)
 
 DAY = 86400
 DATA = Path(__file__).with_name('data')
@@ -88,7 +89,10 @@ def _bootstrap_derived(db, slot, raw, build):
 def _bootstrap_baseline(db, raw):
     # Only private proof readers receive this object. It must never be assigned
     # into a restored state; geography below is deliberately decoded afresh.
-    return _bootstrap_derived(db, 'baseline', raw, lambda: json.loads(raw))
+    try:
+        return _bootstrap_derived(db, 'baseline', raw, lambda: _strict_json_loads(raw))
+    except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
 
 
 def _native_attempt_indexes():
@@ -255,11 +259,12 @@ def _lc_reserve(value, factor, role):
         owner.reserve(factor * charge + 4096, role)
 
 
-def _lc_canonical(value):
+def _lc_canonical(value, *, _graph_prepaid=False):
     from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_canonical_borrow
     owner = _lifecycle_value_context.get()
     if owner is None:return _json(value)
-    return owner.take(_lifecycle_canonical_borrow(value, memory=owner.memory, role='world-canonical'))
+    return owner.take(_lifecycle_canonical_borrow(value, memory=owner.memory,
+        role='world-canonical', graph_prepaid=_graph_prepaid))
 
 
 def _lc_text_hash(value):
@@ -297,13 +302,14 @@ def _lc_copy(value):
     return json.loads(_json(value))
 
 
-def _lc_json(raw):
+def _lc_json(raw, *, _graph_prepaid=False):
     _lc_text(raw, 1048576)
     from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_json_borrow
     owner = _lifecycle_value_context.get()
     if owner is not None:
         try:
-            return owner.take(_lifecycle_json_borrow(raw, memory=owner.memory, role='world-json'))
+            return owner.take(_lifecycle_json_borrow(raw, memory=owner.memory, role='world-json',
+                                                     graph_prepaid=_graph_prepaid))
         except ValueError as error:
             if error.args == ('duplicate lifecycle JSON key',):_lc_fail('生命周期JSON重复键')
             if error.args == ('non-finite lifecycle JSON constant',):_lc_fail('生命周期JSON非有限值')
@@ -324,6 +330,66 @@ def _lc_json(raw):
         return value
     except (ValueError, TypeError, UnicodeError, RecursionError):
         _lc_fail('生命周期JSON非法')
+
+
+def _lc_snapshot_json(raw, *, _graph_prepaid=False):
+    """Decode persisted snapshot JSON in the stable snapshot error domain."""
+    try:
+        return _lc_json(raw, _graph_prepaid=_graph_prepaid)
+    except WorldError as error:
+        if error.code != 'ACTOR_RECOVERY_UNPROVEN':
+            raise
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
+
+
+_SNAPSHOT_ROOT_REQUIRED = frozenset({
+    'world_id', 'revision', 'time', 'horizon', 'status', 'mode',
+    'countries', 'places', 'persons', 'events', 'queue', 'in_transit',
+    '_config', '_queue_seq', 'ledger', 'pathology', 'pathology_frozen_at',
+    '_observations', '_commands', '_messages',
+})
+
+
+def _lc_validate_snapshot_root(state):
+    """Reject a valid-JSON value that cannot be a persisted world root."""
+    try:
+        if type(state) is not dict or not _SNAPSHOT_ROOT_REQUIRED <= set(state):
+            raise ValueError('snapshot root fields')
+        if type(state['world_id']) is not str or not state['world_id'].strip():
+            raise ValueError('snapshot world identity')
+        pathology_frozen_at = state['pathology_frozen_at']
+        if (type(state['revision']) is not int or state['revision'] < 1
+                or type(state['time']) is not int or state['time'] < 0
+                or type(state['horizon']) is not int or state['horizon'] < 0
+                or not (pathology_frozen_at is False
+                        or (type(pathology_frozen_at) is int and pathology_frozen_at >= 0))
+                or type(state['_queue_seq']) is not int or state['_queue_seq'] < 0):
+            raise ValueError('snapshot root counters')
+        if any(type(state[key]) is not list for key in
+               ('countries', 'places', 'persons', 'events', 'queue', 'in_transit', '_commands')):
+            raise ValueError('snapshot root collections')
+        if any(type(state[key]) is not dict for key in
+               ('_config', 'ledger', 'pathology', '_observations', '_messages')):
+            raise ValueError('snapshot root maps')
+        if type(state['status']) is not str or type(state['mode']) is not str:
+            raise ValueError('snapshot root labels')
+        # Only the P071 legacy false marker permits an omitted digest. Modern
+        # roots freeze at an integer time and must carry their identity.
+        if pathology_frozen_at is not False and 'pathology_sha256' not in state:
+            raise ValueError('snapshot pathology digest missing')
+        # Leave identity mismatches to _check_frozen_pathology so a later
+        # snapshot keeps the established FROZEN_PATHOLOGY domain.
+        if 'pathology_sha256' in state and type(state['pathology_sha256']) is not str:
+            raise ValueError('snapshot pathology digest')
+        for key in ('scenario_id', 'scenario_version', 'scenario_sha256'):
+            if key in state and type(state[key]) is not str:
+                raise ValueError('snapshot scenario identity')
+        for key in ('_geography', 'economy', '_p04', '_lifecycle'):
+            if key in state and type(state[key]) is not dict:
+                raise ValueError('snapshot optional root')
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise WorldError('INVALID_SNAPSHOT', '存档根结构非法') from None
+    return state
 
 
 def _lc_optin(genesis):
@@ -1246,10 +1312,23 @@ def _lc_root_row(db, sql, params=(), *, columns):
     """
     from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_raw_charge
     owner = _lifecycle_value_context.get()
+    snapshot_state = tuple(columns) == ('state',)
+
+    def fetch_snapshot(cursor):
+        try:
+            return cursor.fetchone()
+        except sqlite3.OperationalError as error:
+            if not snapshot_state:
+                raise
+            code = getattr(error, 'sqlite_errorcode', None)
+            if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+            raise WorldError('INVALID_SNAPSHOT', '存档文本不是合法UTF-8') from None
+
     if owner is None:
         cursor = db.execute(sql, params)
         try:
-            return cursor.fetchone()
+            return fetch_snapshot(cursor)
         finally:
             cursor.close()
     owner.reserve(4096, 'root-query-metadata')
@@ -1263,18 +1342,50 @@ def _lc_root_row(db, sql, params=(), *, columns):
         size = 0 if width is None else width[0]
         owner.reserve(_lifecycle_raw_charge(size, len(columns)), 'root-native-row')
         cursor = db.execute(sql, params)
-        return cursor.fetchone()
+        return fetch_snapshot(cursor)
     finally:
         if cursor is not None:
             cursor.close()
 
 
-def _lc_root_json(db, sql, params=(), *, column='state'):
+def _lc_root_json(db, sql, params=(), *, column='state', _include_geography=True):
     from .coordinator_scheduler import _lifecycle_value_context
-    if _lifecycle_value_context.get() is None:
-        return json.loads(db.execute(sql, params).fetchone()[0])
+    owner = _lifecycle_value_context.get()
+    if owner is None:
+        row = _lc_root_row(db, sql, params, columns=(column,))
+        if row is None:
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
+        try:
+            state = _strict_json_loads(row[0])
+        except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
+        return _lc_validate_snapshot_root(state)
     row = _lc_root_row(db, sql, params, columns=(column,))
-    return _lc_json(row[0])
+    if row is None:
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
+    split_leases = []
+    split = (_lc_split_top_field(row[0], '_geography', _retained_leases=split_leases)
+             if column == 'state' else None)
+    if split is not None:
+        projected, extracted = split
+        split = None
+        _lc_release_top_field_leases(owner, split_leases,
+            ('cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
+        try:
+            state = _lc_snapshot_json(projected, _graph_prepaid=True)
+            projected = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-projection',))
+            if _include_geography:
+                state['_geography'] = _lc_snapshot_json(extracted, _graph_prepaid=True)
+            extracted = None
+            return _lc_validate_snapshot_root(state)
+        finally:
+            projected = extracted = split = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-projection', 'cold1146-top-field-value',
+                 'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
+    return _lc_validate_snapshot_root(_lc_snapshot_json(row[0]))
 
 
 def _lifecycle_project(read, genesis, through_revision):
@@ -2014,19 +2125,25 @@ class WorldStore:
         with _lc_cold1136_writer(self, entry) as db:
             try:
                 db.execute('BEGIN IMMEDIATE')
+                existing_snapshots = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshots'"
+                ).fetchone() is not None
                 db.execute('CREATE TABLE IF NOT EXISTS snapshots (seq INTEGER PRIMARY KEY, state TEXT NOT NULL)')
-                saved = _lc_cold1136_existing(self, db, entry, known_snapshots=True)
+                saved = _lc_cold1136_existing(
+                    self, db, entry, known_snapshots=True,
+                    _allow_empty=not existing_snapshots)
                 if saved is not None:
                     db.commit()
                     return saved
                 config = load_scenario(self.scenario_path)
                 try:
                     raw = (DATA / 'geography.json').read_bytes()
-                    geography = json.loads(raw)
-                except (OSError, UnicodeError, ValueError, RecursionError):
+                    geography = _strict_json_loads(raw)
+                    source_sha256 = source_digest(raw)
+                except (OSError, TypeError, UnicodeError, ValueError, RecursionError, OverflowError):
                     raise WorldError('SOURCE_DRIFT', '地理来源缺失或不是合法JSON') from None
                 config = validate_scenario(config, geography)
-                if hashlib.sha256(raw).hexdigest() != config['geography_sha256']:
+                if source_sha256 != config['geography_sha256']:
                     raise WorldError('SOURCE_DRIFT', '地理来源摘要不符')
                 state = self._initial_state(config, geography)
                 db.execute('CREATE TABLE intents (id TEXT PRIMARY KEY, person TEXT NOT NULL, payload TEXT NOT NULL, receipt TEXT)')
@@ -2717,7 +2834,8 @@ class WorldStore:
         if '_crisis' in state:
             from .crisis import public_projection
             visible['crisis'] = public_projection(state['_crisis'])
-        return _lc_json(_lc_canonical(visible))
+        return _lc_json(_lc_canonical(visible, _graph_prepaid=owner is not None),
+                        _graph_prepaid=owner is not None)
 
     @staticmethod
     def _dynamic_state(state):
@@ -2736,24 +2854,39 @@ class WorldStore:
         from .coordinator_scheduler import _lifecycle_value_context
         owner = _lifecycle_value_context.get()
         if owner is not None:owner.reserve(256+128*len(state),'encoded-state-field-container')
-        return _lc_canonical(self._dynamic_state(state))
+        return _lc_canonical(self._dynamic_state(state), _graph_prepaid=owner is not None)
 
     @staticmethod
-    def _restore_geography(db, state, *, cold_decode=None, _pristine_loan=False):
+    def _restore_geography(db, state, *, cold_decode=None, _pristine_loan=False,
+                           _frozen_baseline=None, _return_baseline=False):
         from .coordinator_scheduler import _lifecycle_value_context
-        if cold_decode is not None:
+        legacy_snapshot = '_geography' in state
+        if _frozen_baseline is not None:
+            baseline = _frozen_baseline
+        elif cold_decode is not None:
             baseline = cold_decode(_lc_root_row(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1', columns=('state',))[0])
+        elif legacy_snapshot:
+            # A legacy state may already own a mutable geography graph. Never
+            # use that post-restore object as the frozen mutation baseline.
+            if _lifecycle_value_context.get() is None:
+                baseline = _bootstrap_baseline(db, db.execute(
+                    'SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
+            else:
+                baseline = _lc_root_json(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+                                         _include_geography=False)
         elif _lifecycle_value_context.get() is None:
             baseline = _bootstrap_baseline(db, db.execute('SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
         else:
-            baseline = _lc_root_json(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1')
+            baseline = _lc_root_json(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+                                     _include_geography=False)
         WorldStore._check_frozen_pathology(state, baseline)
         WorldStore._check_frozen_economy(state, baseline)
         WorldStore._check_frozen_military(state, baseline)
         WorldStore._check_frozen_p04(state, baseline)
         _crisis_check(state, baseline)
         if cold_decode is None:
-            WorldStore._lifecycle_check(db,state)
+            WorldStore._lifecycle_check(db, state,
+                cold_genesis=state if legacy_snapshot else baseline)
             from .coordinator_scheduler import _p04_native_current
             _p04_native_current(db, state)
         else:
@@ -2762,23 +2895,44 @@ class WorldStore:
             _p04_native_current(db, state,cold_decode=cold_decode)
         if '_geography' in state:
             WorldStore._military_accounts(state)
-            return  # Read original development saves without rewriting old snapshots.
+            # Read original development saves without rewriting old snapshots.
+            return baseline if _return_baseline else None
         owner = _lifecycle_value_context.get()
         if owner is None:
-            row = db.execute("SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchone()
-            if row is None or hashlib.sha256(row[0].encode('utf-8')).hexdigest() != row[1]:
-                raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
-            state['_geography'] = json.loads(row[0])
+            try:
+                row = db.execute("SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchone()
+                if row is None:
+                    raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+                raw, expected = row
+                if type(raw) is not str or type(expected) is not str:
+                    raise TypeError('存档地理摘要字段类型非法')
+                if hashlib.sha256(raw.encode('utf-8')).hexdigest() != expected:
+                    raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+            except WorldError:
+                raise
+            except sqlite3.OperationalError as error:
+                code = getattr(error, 'sqlite_errorcode', None)
+                if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+                raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
+            except (AttributeError, TypeError, UnicodeError, ValueError,
+                    RecursionError, OverflowError):
+                raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符') from None
+            try:
+                state['_geography'] = _strict_json_loads(raw)
+            except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+                raise WorldError('INVALID_SNAPSHOT', '存档地理JSON非法') from None
         elif _pristine_loan:
             # Only the fresh, proof-local snapshot caller consumes this loan.
             # Its frame, not this one, delimits the lifetime of the state alias.
-            loan = _lc_geo_borrow(db, owner, _return_loan=True)
+            loan = _lc_geo_borrow(db, owner, _return_loan=True, _strict=True)
             state['_geography'] = loan.value
             WorldStore._military_accounts(state)
             return loan
         else:
-            state['_geography'] = _lc_geo_borrow(db, owner)
+            state['_geography'] = _lc_geo_borrow(db, owner, _strict=True)
         WorldStore._military_accounts(state)
+        return baseline if _return_baseline else None
 
     @staticmethod
     def _check_frozen_economy(state, baseline):
@@ -2872,13 +3026,17 @@ class WorldStore:
                     if person_id is not None or execution is not None:
                         self._check_actor_execution(db, state['world_id'], person_id, execution)
                     geo_start = owner.memory.next_ticket
-                    self._restore_geography(db, state)
+                    # Quote the immutable first snapshot before geography can
+                    # attach a borrowed graph or mutate the current state.
+                    baseline = _lc_root_json(
+                        db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1',
+                        _include_geography=False)
+                    self._restore_geography(db, state, _frozen_baseline=baseline)
                     if _geo_direct or (execution is person_id is _precommit is None and _lc_geo1187_adjudicator_ddl(self, operation, db, owner, state, geo_start)):
                         _lc_geo1133_reserve_dynamic(state, 1, 'root-mutation-direct-containers')
                     elif not _lc_geo1191_card_quote(self, operation, db, state, owner, execution, person_id, _precommit, geo_start):
-                        _lc_reserve(state, 1, 'root-mutation-direct-containers')
+                        _lc_reserve(_lc_geo1133_direct_input(state), 1, 'root-mutation-direct-containers')
                     before = _lc_canonical(self._dynamic_state(state))
-                    baseline = _lc_root_json(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1')
                     self._check_frozen_pathology(state, baseline)
                     self._check_frozen_p04(state, baseline)
                     self._check_frozen_economy(state, baseline)
@@ -4865,10 +5023,12 @@ class WorldStore:
 
 
     @staticmethod
-    def _lifecycle_check(db, state, *, cold_decode=None):
+    def _lifecycle_check(db, state, *, cold_decode=None, cold_genesis=None):
         if type(state) is dict and '_lifecycle' not in state:
             sql = 'SELECT state FROM snapshots ORDER BY seq LIMIT 1'
-            if cold_decode is None:
+            if cold_genesis is not None:
+                genesis = cold_genesis
+            elif cold_decode is None:
                 genesis=json.loads(db.execute(sql).fetchone()[0])
             else:
                 genesis=cold_decode(_lc_root_row(db, sql, columns=('state',))[0])
@@ -5618,12 +5778,16 @@ class _lc_geo_Decoder:
     the sole scalar token are separately paid and released only on success.
     This changes allocation representation, not the ordinary JSON domain.
     """
-    def __init__(self, raw, owner, loan, check):
+    def __init__(self, raw, owner, loan, check, *, strict=False):
         self.raw, self.owner, self.loan, self.check = raw, owner, loan, check
+        self.strict = strict
         self.offset = 0
         self.available = 0
-        self.decoder = json.JSONDecoder()
+        self.decoder = json.JSONDecoder(parse_constant=self.constant) if strict else json.JSONDecoder()
         self._keys = None
+
+    def constant(self, value):
+        self.error('non-finite geography JSON constant')
 
     def pay(self, amount):
         if amount > self.available:
@@ -5670,6 +5834,13 @@ class _lc_geo_Decoder:
             value, self.offset = self.decoder.raw_decode(self.raw, start)
             if type(value) in (dict, list):
                 raise TypeError('geography scalar cannot decode a container')
+            if self.strict:
+                if type(value) is str and any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+                    self.error('unpaired geography JSON surrogate')
+                if type(value) is float:
+                    import math
+                    if not math.isfinite(value):
+                        self.error('non-finite geography JSON number')
         except BaseException:
             # The loan and temporary remain charged to the first failing TB.
             raise
@@ -5733,6 +5904,8 @@ class _lc_geo_Decoder:
             self.pay(128 if mapping else 32)
             value = self.descend()
             if mapping:
+                if self.strict and key in result:
+                    self.error('duplicate geography JSON key')
                 result[key] = value  # Original plain JSON last duplicate wins.
                 key = None
             else:
@@ -5854,7 +6027,7 @@ def _lc_geo_query(db, sql):
                 holder.incomplete = True
                 holder.recording = _lc_geo1137_tuple(recording)
 
-def _lc_geo_fetch_decode(db, owner):
+def _lc_geo_fetch_decode(db, owner, *, strict=False):
     from .coordinator_scheduler import _LifecycleValueLoan, _LifecycleLiveLimit, _lifecycle_utf8_size
     if not db.in_transaction:
         raise _LifecycleLiveLimit('geography requires the original stable transaction')
@@ -5871,26 +6044,44 @@ def _lc_geo_fetch_decode(db, owner):
     width = meta[2]
     meta = None
     check()
-    row = _lc_geo_query(db, "SELECT value,sha256 FROM world_constants WHERE key='geography'")
-    if row is None:
-        raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
-    raw = row[0]
-    encoded = raw.encode('utf-8')
-    if len(encoded) + _lifecycle_utf8_size(row[1]) != width:
-        raise _LifecycleLiveLimit('geography changed within stable transaction')
-    if hashlib.sha256(encoded).hexdigest() != row[1]:
-        raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
-    # Only authenticated raw enters JSON. No strict duplicate/nonfinite hooks
-    # and no canonical/UTF8 roundtrip are inserted after plain JSON parsing.
+    try:
+        row = _lc_geo_query(db, "SELECT value,sha256 FROM world_constants WHERE key='geography'")
+        if row is None:
+            raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+        raw = row[0]
+        encoded = raw.encode('utf-8')
+        if len(encoded) + _lifecycle_utf8_size(row[1]) != width:
+            raise _LifecycleLiveLimit('geography changed within stable transaction')
+        if hashlib.sha256(encoded).hexdigest() != row[1]:
+            raise WorldError('SOURCE_DRIFT', '世界静态地理缺失或摘要不符')
+    except sqlite3.OperationalError as error:
+        if not strict:
+            raise
+        code = getattr(error, 'sqlite_errorcode', None)
+        if code is not None and code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise WorldError('EXECUTION_STORAGE_BUSY', '执行存储繁忙') from None
+        raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
+    except (UnicodeError, TypeError, ValueError, RecursionError):
+        if strict:
+            raise WorldError('INVALID_SNAPSHOT', '存档地理字符串不可编码') from None
+        raise
+    # Only authenticated raw enters the permissive I1 geography decoder. The
+    # restore boundary selects the strict decoder without changing I1's direct
+    # geography loan domain.
     encoded = row = None
     loan = _LifecycleValueLoan(owner.memory, owner.memory.hold(4096, 'geo:retained-loan-carrier'))
     owner.take(loan)  # Register before the first graph allocation/failure.
-    decoder = _lc_geo_Decoder(raw, owner, loan, check)
-    loan.value = decoder.descend()
-    decoder.space()
-    if decoder.offset != len(raw):
-        decoder.error('Extra data')
-    check()
+    decoder = _lc_geo_Decoder(raw, owner, loan, check, strict=strict)
+    try:
+        loan.value = decoder.descend()
+        decoder.space()
+        if decoder.offset != len(raw):
+            decoder.error('Extra data')
+        check()
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        if strict:
+            raise WorldError('INVALID_SNAPSHOT', '存档地理JSON非法') from None
+        raise
     raw = decoder = None
     # Seal the original vector, not just the currently visible prefix. The
     # extra reference per lease fits its fixed carrier allowance; the header
@@ -5900,7 +6091,7 @@ def _lc_geo_fetch_decode(db, owner):
     return loan
 
 
-def _lc_geo_borrow(db, owner, *, _return_loan=False):
+def _lc_geo_borrow(db, owner, *, _return_loan=False, _strict=False):
     """Prepay raw/UTF8/hash/frontier BEFORE even the first metadata SELECT.
 
     Native Python TEXT/Row allowance is the unchanged 1MiB row ceiling, not a
@@ -5916,7 +6107,7 @@ def _lc_geo_borrow(db, owner, *, _return_loan=False):
         raw = owner.memory.hold(4 * 1048576 + 4096, 'geo:frontier-native-text-row')
         hashing = owner.memory.hold(1048576 + 8192, 'geo:frontier-utf8-hash')
         frontier = owner.memory.hold(16384, 'geo:frontier-metadata-decoder')
-        loan = _lc_geo_fetch_decode(db, owner)
+        loan = _lc_geo_fetch_decode(db, owner, strict=_strict)
     except BaseException as error:
         owner.fail(error)
         raise
@@ -6185,75 +6376,366 @@ def _lc_cold1136_writer(world, entry):
             yield db
 
 
-def _lc_cold1136_json(raw, owner, entry):
-    """Preprice lexical allocation candidates, not JSON validity or values.
+def _lc_json_value_end(raw, pos, owner=None):
+    if pos >= len(raw):
+        return None
+    if raw[pos] == '"':
+        i = pos + 1
+        escaped = False
+        while i < len(raw):
+            char = raw[i]
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                return i + 1
+            i += 1
+        return None
+    if raw[pos] not in '[{':
+        i = pos
+        while i < len(raw) and raw[i] not in ',} \t\r\n':
+            i += 1
+        return i if i > pos else None
+    # Track only nesting depth. The preflight must not allocate an unmetered
+    # bracket stack proportional to the stored graph; strict JSON decoding
+    # below remains the authority for bracket-type validation.
+    depth = 1
+    i = pos + 1
+    escaped = False
+    in_string = False
+    while i < len(raw):
+        char = raw[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in '[{':
+            depth += 1
+        elif char in ']}':
+            depth -= 1
+            if depth < 0:
+                return None
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
 
-    Only the original stdlib decoder decides syntax, first error, and values.
-    Run pricing before *any* JSON decode; no decoded keys, temporary tokens,
-    recursive Python grammar or post-decode graph walk. Invalid input is priced
-    conservatively like valid input. Cap failure is a separate admission error.
-    """
+
+def _lc_release_top_field_leases(owner, leases, roles):
+    if (owner is None or not leases or owner.failed or owner.memory.failed):
+        return
+    roles = set(roles)
+    remaining = []
+    for lease in leases:
+        if lease.role in roles:
+            lease.release()
+            owner.leases.remove(lease)
+        else:
+            remaining.append(lease)
+    leases[:] = remaining
+
+
+def _lc_split_top_field(raw, wanted, *, _retained_leases=None):
+    """Return a valid top-level JSON projection and one extracted field."""
+    if type(raw) is not str or type(wanted) is not str:
+        return None
+    length = len(raw)
+    from .coordinator_scheduler import _lifecycle_value_context, _lifecycle_utf8_size
+    owner = _lifecycle_value_context.get()
+
+    def string_end(position):
+        if position >= length or raw[position] != '"':
+            return None
+        position += 1
+        while position < length:
+            char = raw[position]
+            if char == '"':
+                return position + 1
+            if char == '\\':
+                position += 2
+                continue
+            if ord(char) < 32:
+                return None
+            position += 1
+        return None
+
+    pos = 0
+    while pos < length and raw[pos].isspace():
+        pos += 1
+    if pos >= length or raw[pos] != '{':
+        return None
+    pos += 1
+    field_count = 0
+    close = None
+    while True:
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        if pos < length and raw[pos] == '}':
+            close = pos
+            break
+        key_end = string_end(pos)
+        if key_end is None:
+            return None
+        pos = key_end
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        if pos >= length or raw[pos] != ':':
+            return None
+        pos += 1
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        value_end = _lc_json_value_end(raw, pos, owner)
+        if value_end is None:
+            return None
+        pos = value_end
+        field_count += 1
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        if pos >= length:
+            return None
+        if raw[pos] == ',':
+            pos += 1
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            if pos >= length or raw[pos] == '}':
+                return None
+            continue
+        if raw[pos] == '}':
+            close = pos
+            break
+        return None
+
+    leases = []
+    retained = False
+
+    def charge(amount, role):
+        if owner is None:
+            return
+        try:
+            leases.append(owner.memory.hold(amount, role))
+        except BaseException as error:
+            owner.fail(error)
+            raise
+
+    size = None
+    if owner is not None:
+        try:
+            size = _lifecycle_utf8_size(raw)
+        except BaseException as error:
+            owner.fail(error)
+            raise
+        # Admit decoded keys, entry tuples, and the entry-list capacity before
+        # the second pass can construct any of them.
+        charge(8192 + 4 * size + 256 * field_count,
+               'cold1146-top-field-entries')
+
+    try:
+        decoder = json.JSONDecoder()
+        pos = 0
+        while pos < length and raw[pos].isspace():
+            pos += 1
+        pos += 1
+        entries = []
+        while True:
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            if pos < length and raw[pos] == '}':
+                close = pos
+                break
+            entry_start = pos
+            key_end = string_end(pos)
+            if key_end is None:
+                return None
+            try:
+                key, pos = decoder.raw_decode(raw, pos)
+            except (TypeError, ValueError):
+                return None
+            if type(key) is not str:
+                return None
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            if pos >= length or raw[pos] != ':':
+                return None
+            pos += 1
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            value_start = pos
+            value_end = _lc_json_value_end(raw, pos, owner)
+            if value_end is None:
+                return None
+            pos = value_end
+            entries.append((key, entry_start, value_start, pos))
+            while pos < length and raw[pos].isspace():
+                pos += 1
+            if pos >= length:
+                return None
+            if raw[pos] == ',':
+                pos += 1
+                while pos < length and raw[pos].isspace():
+                    pos += 1
+                if pos >= length or raw[pos] == '}':
+                    return None
+                continue
+            if raw[pos] == '}':
+                close = pos
+                break
+            return None
+        match_count = 0
+        index = None
+        for i, item in enumerate(entries):
+            if item[0] == wanted:
+                match_count += 1
+                index = i
+        if match_count != 1:
+            return None
+        _, entry_start, value_start, value_end = entries[index]
+        if len(entries) == 1:
+            projected_size = entry_start + (length - close)
+        elif index == 0:
+            projected_size = entry_start + (length - entries[1][1])
+        elif index == len(entries) - 1:
+            projected_size = entries[index - 1][3] + (length - close)
+        else:
+            projected_size = entries[index - 1][3] + 1 + (length - entries[index + 1][1])
+        # The projected object and extracted value are both materialized by
+        # slicing/concatenation. Charge them before the first slice.
+        charge(4096 + 4 * projected_size, 'cold1146-top-field-projection')
+        charge(4096 + 4 * (value_end - value_start), 'cold1146-top-field-value')
+        if len(entries) == 1:
+            projected = raw[:entry_start] + raw[close:]
+        elif index == 0:
+            projected = raw[:entry_start] + raw[entries[1][1]:]
+        elif index == len(entries) - 1:
+            projected = raw[:entries[index - 1][3]] + raw[close:]
+        else:
+            projected = (raw[:entries[index - 1][3]] + ','
+                         + raw[entries[index + 1][1]:])
+        charge(256, 'cold1146-top-field-result-tuple')
+        result = projected, raw[value_start:value_end]
+        if owner is not None:
+            # The returned slices, extracted string, decoded keys, entry
+            # tuples, and their carrier remain live beyond this frame. Move
+            # every prepayment into the owning region before returning; a
+            # finally block must never refund an escaping builtin result.
+            owner.leases.extend(leases)
+            if _retained_leases is not None:
+                _retained_leases.extend(leases)
+            leases.clear()
+            retained = True
+        return result
+    finally:
+        if owner is not None and not retained and not owner.memory.failed:
+            for lease in reversed(leases):
+                lease.release()
+
+
+def _lc_cold1136_json(raw, owner, entry):
+    """Preprice and strictly decode one bounded stored JSON value."""
+    import math
     import re
     from .coordinator_scheduler import _LifecycleLiveLimit
     entry.check()
     scratch = owner.memory.hold(8192, 'cold1146-plain-json-lexical-scratch')
     binary = None
     text = raw
-    if type(raw) in (bytes, bytearray):
-        if len(raw) > 1048576:
-            raise _LifecycleLiveLimit('cold JSON input exceeds 1MiB')
-        # Same encoding/errors as json.loads. Fund both Unicode buffers before
-        # this conversion; still hand the original raw to the original decoder.
-        binary = owner.memory.hold(8 * len(raw) + 1024, 'cold1146-plain-json-binary-decode')
-        text = raw.decode(json.detect_encoding(raw), 'surrogatepass')
-    charge = 4096
-    longest = 0
-    if type(text) is str:
-        if len(text) > 1048576:
-            raise _LifecycleLiveLimit('cold JSON input exceeds 1MiB')
-        outer = re.compile(r'"|[{}\[\],:]|[ \t\r\n]+|[^"{}\[\],: \t\r\n]+')
-        inner = re.compile(r'[^"\\]+|\\[\s\S]|["\\]')
-        i = visits = 0
-        while i < len(text):
-            start = i
-            i = outer.match(text, i).end()
-            head = text[start]
-            if head == '"':
-                while i < len(text):
-                    end = inner.match(text, i).end()
-                    closed = text[i] == '"'
-                    i = end
-                    visits += 1
-                    if visits % 256 == 0:
-                        entry.check()
-                    if closed:
-                        break
-                # Per-string/key storage plus conservative decoder copies.
-                charge += 192 + 8 * (i - start)
-            elif head in '[{':
-                charge += 384
-            elif head in ',:':
-                charge += 96
-            elif head not in ' \t\r\n]}':
-                charge += 128 + 4 * (i - start)
-            else:
-                # Whitespace does not generate a graph or token allocation.
-                continue
-            longest = max(longest, i - start)
-            visits += 1
-            if visits % 256 == 0:
-                entry.check()
-    owner.reserve(charge, 'cold1146-plain-json-value')
-    decode = owner.memory.hold(4096 + 8 * longest, 'cold1146-plain-json-decoder-scratch')
-    entry.check()
-    value = json.loads(raw)
-    entry.check()
-    text = None
-    decode.release()
-    scratch.release()
-    if binary is not None:
-        binary.release()
-    return value
+    decode = None
+    success = False
+    try:
+        if type(raw) in (bytes, bytearray):
+            if len(raw) > 1048576:
+                raise _LifecycleLiveLimit('cold JSON input exceeds 1MiB')
+            binary = owner.memory.hold(8 * len(raw) + 1024, 'cold1146-plain-json-binary-decode')
+            text = raw.decode(json.detect_encoding(raw), 'surrogatepass')
+        charge = 4096
+        longest = 0
+        if type(text) is str:
+            if len(text) > 1048576:
+                raise _LifecycleLiveLimit('cold JSON input exceeds 1MiB')
+            outer = re.compile(r'"|[{}\[\],:]|[ \t\r\n]+|[^"{}\[\],: \t\r\n]+')
+            inner = re.compile(r'[^"\\]+|\\[\s\S]|["\\]')
+            i = visits = 0
+            while i < len(text):
+                start = i
+                i = outer.match(text, i).end()
+                head = text[start]
+                if head == '"':
+                    while i < len(text):
+                        end = inner.match(text, i).end()
+                        closed = text[i] == '"'
+                        i = end
+                        visits += 1
+                        if visits % 256 == 0:
+                            entry.check()
+                        if closed:
+                            break
+                    charge += 192 + 8 * (i - start)
+                elif head in '[{':
+                    charge += 384
+                elif head in ',:':
+                    charge += 96
+                elif head not in ' \t\r\n]}':
+                    charge += 128 + 4 * (i - start)
+                else:
+                    continue
+                longest = max(longest, i - start)
+                visits += 1
+                if visits % 256 == 0:
+                    entry.check()
+        owner.reserve(charge, 'cold1146-plain-json-value')
+        decode = owner.memory.hold(4096 + 8 * longest, 'cold1146-plain-json-decoder-scratch')
+        def pairs(items):
+            result = {}
+            for key, value in items:
+                if key in result:
+                    raise ValueError('duplicate lifecycle JSON key')
+                result[key] = value
+            return result
+        def constant(value):
+            raise ValueError('non-finite lifecycle JSON constant')
+        def validate(value):
+            kind = type(value)
+            if kind is str:
+                if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+                    raise UnicodeError('unpaired surrogate in lifecycle JSON')
+            elif kind is dict:
+                for key, item in value.items():
+                    if type(key) is not str:
+                        raise TypeError('lifecycle JSON keys must be exact strings')
+                    validate(key)
+                    validate(item)
+            elif kind is list:
+                for item in value:
+                    validate(item)
+            elif kind is float and not math.isfinite(value):
+                raise ValueError('non-finite lifecycle JSON value')
+            elif kind not in (type(None), bool, int, float):
+                raise TypeError('lifecycle JSON requires exact builtin values')
+        entry.check()
+        value = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+        validate(value)
+        entry.check()
+        success = True
+        return value
+    except (ValueError, UnicodeError, TypeError, RecursionError):
+        owner.memory.failed = True
+        raise WorldError('INVALID_SNAPSHOT', '存档JSON非法') from None
+    except BaseException:
+        owner.memory.failed = True
+        raise
+    finally:
+        text = None
+        if success:
+            if decode is not None:
+                decode.release()
+            scratch.release()
+            if binary is not None:
+                binary.release()
 
 
 def _lc_cold1136_scenario(path, owner):
@@ -6274,15 +6756,16 @@ def _lc_cold1136_scenario(path, owner):
     return load_scenario(SimpleNamespace(read_text=read_text))
 
 
-def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
+def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False, _allow_empty=False):
     """One real stored-world operation, including Source generations and Geo.
 
     Caller creates its original connection/transaction. Every payload acquisition
     is inside the earliest Entry's same value owner; only scalar existence runs
     before baseline quotation. No bootstrap label, test-owned with, fake Row,
     new allowance per reader, early generation refund or legacy schema change.
-    Returning None means genuine absence; new-world construction runs outside
-    this cold scope and therefore does not inherit an unrelated Geo allocation.
+    Returning None means genuine absence or the writer's newly created empty
+    table, never an existing empty snapshots table. New-world construction runs
+    outside this cold scope and does not inherit an unrelated Geo allocation.
     """
     from .coordinator_scheduler import (_lc_adm1136_budget_context, _lifecycle_value_context,
         _lc_adm1136_one, _p04_native_current, _LifecycleValueOwner, _LifecycleLiveLedger,
@@ -6306,6 +6789,8 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
         exists = known_snapshots or _lc_adm1136_one(db,
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshots'")
         baseline = _lc_root_row(db, 'SELECT state FROM snapshots ORDER BY seq LIMIT 1', columns=('state',)) if exists else None
+        if exists and baseline is None and not _allow_empty:
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON缺失')
     except BaseException as error:
         owner.fail(error)
         raise
@@ -6323,24 +6808,48 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
         token = _lc_adm1136_budget_context.set(entry)
         def decode(raw):
             return _lc_cold1136_json(raw, owner, entry)
+        def decode_saved(raw):
+            split_leases = []
+            split = _lc_split_top_field(raw, '_geography',
+                                        _retained_leases=split_leases)
+            if split is None:
+                return _lc_validate_snapshot_root(decode(raw))
+            projected, extracted = split
+            split = None
+            _lc_release_top_field_leases(owner, split_leases,
+                ('cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
+            try:
+                state = decode(projected)
+                projected = None
+                _lc_release_top_field_leases(owner, split_leases,
+                    ('cold1146-top-field-projection',))
+                state['_geography'] = decode(extracted)
+                extracted = None
+                return _lc_validate_snapshot_root(state)
+            finally:
+                projected = extracted = split = None
+                _lc_release_top_field_leases(owner, split_leases,
+                    ('cold1146-top-field-projection', 'cold1146-top-field-value',
+                     'cold1146-top-field-entries', 'cold1146-top-field-result-tuple'))
         try:
+            baseline_state = decode_saved(baseline[0])
             if world._explicit_scenario:
                 try:
                     requested = _lc_cold1136_scenario(world.scenario_path, owner)
                 except ScenarioError as error:
                     raise WorldError(error.code, str(error)) from None
-                original = decode(baseline[0])['_config']
+                original = baseline_state['_config']
                 _lc_reserve(requested, 2, 'cold1136-scenario-digest-scratch')
                 _lc_reserve(original, 2, 'cold1136-original-digest-scratch')
                 if scenario_digest(requested) != scenario_digest(original):
                     raise WorldError('SCENARIO_MISMATCH', '场景与存档不符；请使用新的数据目录创建世界')
             latest_row = _lc_root_row(db, 'SELECT state FROM snapshots ORDER BY seq DESC LIMIT 1', columns=('state',))
-            latest = decode(latest_row[0])
-            world._check_frozen_pathology(latest, decode(baseline[0]))
-            world._check_frozen_economy(latest, decode(baseline[0]))
-            world._check_frozen_military(latest, decode(baseline[0]))
-            world._check_frozen_p04(latest, decode(baseline[0]))
-            world._lifecycle_check(db, latest, cold_decode=decode)
+            latest = baseline_state if latest_row[0] == baseline[0] else decode_saved(latest_row[0])
+            world._check_frozen_pathology(latest, baseline_state)
+            world._check_frozen_economy(latest, baseline_state)
+            world._check_frozen_military(latest, baseline_state)
+            world._check_frozen_p04(latest, baseline_state)
+            world._lifecycle_check(db, latest, cold_decode=decode, cold_genesis=baseline_state)
             _p04_native_current(db, latest, cold_decode=decode)
             if 'military' in latest:
                 if _lc_optin(latest):
@@ -6349,6 +6858,9 @@ def _lc_cold1136_existing(world, db, entry, *, known_snapshots=False):
                     world._restore_geography(db, latest, cold_decode=decode)
             entry.check()
             return world._public(latest)
+        except RecursionError:
+            owner.fail()
+            raise WorldError('INVALID_SNAPSHOT', '存档JSON或验证递归过深') from None
         finally:
             _lc_adm1136_budget_context.reset(token)
 

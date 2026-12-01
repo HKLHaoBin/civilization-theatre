@@ -166,6 +166,8 @@ def storage_retry(function, policy, *, deadline=None, stop=None, budget=None,
             if index == 2 or time.monotonic()+delay >= end:
                 if _heartbeat_deadline and _heartbeat_check is not None:
                     _heartbeat_check()
+                    if stop is not None and stop.is_set():
+                        raise _StorageRetryStopped()
                 raise
             if stop is None:
                 threading.Event().wait(delay)
@@ -395,19 +397,36 @@ class Attempt:
             self._cancel_generation += 1
             self.stop.set()
 
+    def _record_maintenance_failure(self, error):
+        with self._lifecycle:
+            if (getattr(error, 'code', None) == 'EXECUTION_STORAGE_BUSY'
+                    and self.stop.is_set() and self.failure is None):
+                return False
+            if self.failure is None:
+                self.failure = error
+            self._cancel_generation += 1
+            self.stop.set()
+            return True
+
     def start(self, world):
         def maintain():
+            def heartbeat_check():
+                with self._lifecycle:
+                    if self.stop.is_set() and self.failure is None:
+                        raise _StorageRetryStopped()
+                self.check()
             while not self.stop.wait(self.policy.renew_interval_seconds):
                 try:
                     self.check()
                     with world._actor_attempt(self):
                         storage_retry(lambda: world.renew_actor_execution(self.permit, ttl_seconds=self.policy.ttl_seconds, coordinator=self.coordinator),
                                       self.policy, deadline=self.deadline, stop=self.stop,
-                                      _heartbeat_deadline=True, _heartbeat_check=self.check)
+                                      _heartbeat_deadline=True, _heartbeat_check=heartbeat_check)
                 except _StorageRetryStopped:
                     return
                 except Exception as error:
-                    self.cancel(error)
+                    if not self._record_maintenance_failure(error):
+                        return
         self.thread = threading.Thread(target=maintain, name='actor-heartbeat-'+self.id, daemon=True)
         self.thread.start()
 

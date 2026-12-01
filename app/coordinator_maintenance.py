@@ -677,8 +677,10 @@ def window_result(record,state,replayed):
 def window_effect(capsule,db,material):
     w=capsule.w;ref=capsule.ref
     if canonical(window_material(capsule,db))!=canonical(material):fail()
-    state=json.loads(canonical(material['state']));w._restore_geography(db,state)
-    baseline=json.loads(db.execute('SELECT state FROM snapshots ORDER BY seq LIMIT 1').fetchone()[0])
+    from .world import _lc_root_json
+    baseline=_lc_root_json(db,'SELECT state FROM snapshots ORDER BY seq LIMIT 1',_include_geography=False)
+    state=json.loads(canonical(material['state']))
+    w._restore_geography(db,state,_frozen_baseline=baseline)
     w._check_frozen_pathology(state,baseline)
     state['status']='user_paused';state.pop('diagnostic',None);state['revision']+=1
     w._check_frozen_pathology(state,baseline)

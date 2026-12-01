@@ -7,11 +7,11 @@ long horizon chain uses the same public WorldStore/Adjudicator primitives in an
 unregistered world so the deterministic clock can be exercised directly.
 """
 from copy import deepcopy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from app.adjudication import Adjudicator
 from app.material_chain import (
@@ -29,6 +29,7 @@ from app.material_chain import (
     supply_and_march_effects,
     synthetic_cross_chain_scenario,
 )
+from app.scenario import source_digest
 from app.world import DomainActionError, WorldStore
 
 
@@ -48,9 +49,9 @@ class CrossChainTests(unittest.TestCase):
         self.serial += 1
         scenario = self.root / f"scenario-{self.serial}.json"
         payload = deepcopy(synthetic_cross_chain_scenario() if config is None else config)
-        payload["geography_sha256"] = hashlib.sha256(
+        payload["geography_sha256"] = source_digest(
             (Path(__file__).parents[1] / "data/geography.json").read_bytes()
-        ).hexdigest()
+        )
         scenario.write_text(
             json.dumps(payload,
                        ensure_ascii=False, allow_nan=False),
@@ -60,6 +61,33 @@ class CrossChainTests(unittest.TestCase):
         world.initialize()
         world.control("resume")
         return world, Adjudicator(world)
+
+    def test_world_initialization_uses_canonical_geography_digest_for_lf_and_crlf(self):
+        geography_path = Path(__file__).parents[1] / "data/geography.json"
+        raw = geography_path.read_bytes()
+        lf = raw.replace(b"\r\n", b"\n")
+        crlf = lf.replace(b"\n", b"\r\n")
+        expected = source_digest(lf)
+        self.assertEqual(source_digest(crlf), expected)
+
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+            root = Path(directory)
+            for label, geography_bytes in (("lf", lf), ("crlf", crlf)):
+                data = root / label / "data"
+                data.mkdir(parents=True)
+                (data / "geography.json").write_bytes(geography_bytes)
+                scenario = root / f"{label}.json"
+                payload = deepcopy(synthetic_cross_chain_scenario())
+                payload["geography_sha256"] = source_digest(geography_bytes)
+                scenario.write_text(
+                    json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                    encoding="utf-8",
+                )
+                with patch("app.world.DATA", data):
+                    initial = WorldStore(root / f"{label}.sqlite", scenario).initialize()
+                self.assertEqual(initial["scenario_id"],
+                                 "i5-research-manufacture-material-military-v1")
+                self.assertEqual(len(initial["countries"]), 4)
 
     @staticmethod
     def decision(world, adjudicator, person_id, intent_id, effects, ruling="成功"):
@@ -436,9 +464,9 @@ class RegisteredCrossChainBoundaryTests(unittest.TestCase):
         from app.coordinator_scheduler import DOMAIN_ACTIONS
 
         config = synthetic_cross_chain_scenario()
-        config["geography_sha256"] = hashlib.sha256(
+        config["geography_sha256"] = source_digest(
             (Path(__file__).parents[1] / "data/geography.json").read_bytes()
-        ).hexdigest()
+        )
         tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)

@@ -35,8 +35,25 @@ def canonical(value):
     return encoded
 
 
-def load_scenario(path):
-    """Reject invalid JSON, duplicate keys and unreadable files at the boundary."""
+def canonical_source_bytes(raw):
+    """Normalize only checkout line endings for byte-level source identity."""
+    if type(raw) is not bytes:
+        raise TypeError('source bytes required')
+    normalized = raw.replace(b'\r\n', b'\n')
+    if b'\r' in normalized:
+        raise UnicodeError('unsupported source line ending')
+    return normalized
+
+
+def source_digest(raw):
+    """Hash source bytes under the repository's canonical-LF contract."""
+    return hashlib.sha256(canonical_source_bytes(raw)).hexdigest()
+
+
+def _strict_json_loads(raw):
+    """Decode JSON without duplicate, non-finite, or surrogate values."""
+    if type(raw) not in (str, bytes, bytearray):
+        raise TypeError('JSON text or bytes required')
     def pairs(items):
         result = {}
         for key, value in items:
@@ -46,10 +63,15 @@ def load_scenario(path):
         return result
     def constant(value):
         raise ValueError('non-finite JSON number')
+    value = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+    canonical(value)
+    return value
+
+
+def load_scenario(path):
+    """Reject invalid JSON, duplicate keys and unreadable files at the boundary."""
     try:
-        config = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=pairs, parse_constant=constant)
-        canonical(config)  # Overflow exponents also decode to non-finite floats, including nested values.
-        return config
+        return _strict_json_loads(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeError, ValueError, RecursionError):
         raise ScenarioError('INVALID_SCENARIO', '场景文件不可读或不是严格JSON') from None
 
@@ -344,7 +366,7 @@ def _validate_sources(config, geography):
 
 
 def _validate_identities(countries):
-    country_ids, office_ids, person_ids, person_names = set(), set(), set(), set()
+    country_ids, place_ids, office_ids, person_ids, person_names = set(), set(), set(), set(), set()
     for country in countries:
         for key in ('id','name','institution'):
             _require(_text(country.get(key)), f'国家缺{key}')
@@ -353,7 +375,15 @@ def _validate_identities(countries):
         positions = country.get('positions')
         _require(type(positions) is list and len(positions) == 3, '每国必须三个职位')
         offices = set()
-        local_places = {place['id'] for place in country['places']}
+        places = country.get('places')
+        _require(type(places) is list and len(places) >= 2, '每国至少两个核心地点')
+        local_places = set()
+        for place in places:
+            _require(type(place) is dict and _text(place.get('id')), '地点标识非法')
+            _require(place['id'] not in local_places and place['id'] not in place_ids,
+                     '地点ID重复')
+            local_places.add(place['id'])
+            place_ids.add(place['id'])
         for position in positions:
             _require(type(position) is dict, '职位必须为对象')
             for key in ('id','office','person_id','person_name','location'):
@@ -369,7 +399,9 @@ def _validate_identities(countries):
             card = position.get('card')
             _require(type(card) is dict and set(card) == {'values','interests','risk','mission'}
                      and all(_text(value) and len(value) <= 2000 for value in card.values()), '角色卡不合法')
-    _require(not (country_ids & office_ids or country_ids & person_ids or office_ids & person_ids), '国家职位人物ID必须分开')
+    _require(not (country_ids & place_ids or country_ids & office_ids or country_ids & person_ids
+                  or place_ids & office_ids or place_ids & person_ids or office_ids & person_ids),
+             '国家地点职位人物ID必须全域分开')
 
 
 def validate_scenario(config, geography):

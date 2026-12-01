@@ -1,11 +1,10 @@
-import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from app.adjudication import Adjudicator
-from app.scenario import validate_scenario
+from app.scenario import source_digest
 from app.world import WorldError, WorldStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +22,7 @@ class I6FixR5Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='i6-r5-optin-', dir=SCRATCH) as directory:
             root = Path(directory)
             legacy = json.loads((DATA / 'scenarios' / 'iron-4.json').read_text(encoding='utf-8'))
-            legacy['geography_sha256'] = hashlib.sha256(self.geography_path.read_bytes()).hexdigest()
+            legacy['geography_sha256'] = source_digest(self.geography_path.read_bytes())
             scenario = root / 'scenario.json'
             scenario.write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
 

@@ -558,6 +558,255 @@ External delivery
 - Verified PR head before this receipt-only follow-up: 5c9e60731aaa3a73e88c8871a1e4f9f0c35533b7.
 - The PR is linked to Issue #3 in its body. No merge or self-review was performed.
 
+Issue #2 bounded cold start and world import — constrained I2 fix/re-review stage
+
+Worktree
+- Root: D:/Dev/src/civilization-theatre-workers/i2
+- Branch: issue/i2
+- Issue: https://github.com/HKLHaoBin/civilization-theatre/issues/2
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Stage: i2-fix-r2-20261129
+- Child session: local-f5d9ebd8fda8365741dfd59525ec343d6ded21fd7bc3a525a581c2c4324d6779
+- Required integrated base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- Review candidate named by prompt: 2ecad81af41fc17c41c1dac51048df88ebbf3229
+- Actual worktree head observed before this pass: cd939f940a9181b2d8d6c2f40bd8d200072a56a1
+
+Integrated compatibility
+- Integrated d982ac578113fc9bb74dbdd6422db5831068d5a2 before the fix pass.
+- Preserved the I3 actor/coordinator heartbeat retry, post-backoff stop/deadline handling, original-permit identity, ProductSession.run()/resume(), product CLI run/resume, server run/resume, and app/tests/test_issue3_heartbeat_reopen.py.
+
+Implemented
+- Captured the immutable first-snapshot baseline before geography restoration in WorldStore mutation, scheduler window opening, and technical window effect paths; frozen pathology, economy/projects, P04, and military guards now compare against immutable genesis material.
+- Strictly decoded source geography and persisted geography at their boundaries. Duplicate keys, non-finite values, malformed JSON, lone-CR/Unicode source failures, escaped surrogates, and invalid persisted strings now map to stable SOURCE_DRIFT or INVALID_SNAPSHOT domains without leaking raw JSON/Unicode exceptions.
+- Rejected duplicate geography members on the strict restore path while preserving the permissive direct I1 geography-loan primitive required for compatibility.
+- Made top-level stored-state splitting use a scalar-only preflight and ledger admission before entry/key/tuple/projection construction; removed the unmetered bracket-stack and match-list path while preserving the 16 MiB poison/refusal behavior.
+- Converted deep stored JSON and cold validator RecursionError paths to WorldError('INVALID_SNAPSHOT', ...).
+- Preserved legacy full-geography saves and geography-free dynamic snapshots.
+- Added focused I2 regressions for legacy embedded-geography baselines, malformed source/restore JSON, validator recursion, and existing rollback/live-account/strict-boundary cases.
+
+Verified local validation
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_i2_cold_import — exit 0; 13 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_scenario — exit 0; 20 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_world — exit 0; 13 tests passed.
+- TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen — exit 0; 4 tests passed.
+- Focused actor/coordinator heartbeat selectors — exit 0; 4 tests passed.
+- Focused server continuous run/step selectors — exit 0; 2 tests passed.
+- ProductSession/Coordinator run/resume contract probe — exit 0.
+- python3 -B -m py_compile app/world.py app/coordinator_scheduler.py app/coordinator_maintenance.py app/scenario.py app/actor_execution.py app/coordinator_execution.py app/product_cli.py app/server.py app/tests/test_i2_cold_import.py app/tests/test_issue3_heartbeat_reopen.py — exit 0.
+- git diff --check — exit 0.
+
+Scope and safety
+- No credentials, paid/live/model/browser/device/database service, CI, or destructive external operation was used for validation.
+- No merge or self-review was performed; independent review remains not-started.
+- Native I1 launcher, AppContainer/LPAC, trusted-path, Job, shutdown, cleanup, same-identity SQLite, generation-manifest, full product/provider, CI, device, VM, release, and publication layers remain unverified and unclaimed.
+- Existing untracked prompt, stage-log, diagnostic, cache, build, and relay files were preserved and are not intended for commit.
+
+External delivery
+- Requested PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Final source/receipt commit and exact remote head are recorded only after the authorized push/readback; no unverified SHA is written here.
+
+Recovery continuation: i2-fix-r2-recovery-20261129
+
+- Replacement Worker session: local-b25aa703a1e00579a02653168ccdd61a1ab40e64a6576becaf0294b3ba736292.
+- Preserved the already delivered I2/I3 source and the prior i2-fix-r2 relay file; no reset, clean, discard, stash, or history rewrite was used.
+- Independently revalidated the current candidate after delivery: `app.tests.test_i2_cold_import` 13/13, `app.tests.test_issue3_heartbeat_reopen` 4/4, `app.tests.test_scenario` 20/20, and `app.tests.test_world` 13/13 passed.
+- Revalidated py_compile for the changed source/tests and `git diff --check`; both exited 0.
+- Independent review remains not-started; no merge or self-review was performed.
+- Recovery delivery head and PR readback are written only after the recovery receipt commit is pushed and the remote is queried again.
+
+R3 constrained fix continuation: i2-fix-r3-20261129
+
+- Fixed `_lc_split_top_field()` live-ledger ownership: successful returned
+  slices, extracted field strings, decoded key/entry material, result tuples,
+  and their carriers stay paid after return. The trusted cold callers release
+  each group only after its aliases are gone; exceptional debt remains
+  poisoned and unreleasable.
+- Added the near-1 MiB live-material regression. It verifies refusal above
+  the 16 MiB ledger limit, retained debt, and stable post-poison refusal.
+- Restored `test_frozen_p071_database_is_not_migrated_or_given_scenario_identity`
+  as an in-tree v1-shaped compatibility regression. It asserts exact legacy
+  readback, no scenario identity migration, immutable bytes, same-pack
+  readback, and explicit scenario mismatch refusal.
+- Source/test commit pushed: `e4b0af9931a07aa20d2ef11440fd4ca517093528`.
+- Remote `issue/i2` read back at that exact source/test head before this receipt update.
+- PR #16 remains OPEN: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+
+R3 local validation
+
+- `app.tests.test_i2_cold_import` — 14 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 4 tests passed.
+- Focused server bounded-step and continuous-horizon selectors — 2 tests passed.
+- `py_compile` for the changed source/test set and preserved I2/I3 modules —
+  exit 0.
+- `git diff --check` — exit 0.
+- Product-pack route tests were attempted but blocked before test execution by
+  the absent in-tree `generation-manifest.json`; no manifest was fabricated.
+- No independent review, merge, CI, product generation, live/paid/network/
+  model/browser/device operation, or external database service was used.
+
+R4 constrained fix continuation: i2-fix-r4-20261129
+
+- Fixed `_lc_split_top_field()` so both lexical passes reject a trailing comma
+  before the top-level `}`, including a final `_geography` field. Persisted
+  snapshot decoding now keeps the stable `INVALID_SNAPSHOT` domain on the live
+  restore path instead of exposing JSON decoder errors.
+- Added the actor heartbeat stop sentinel at the retry check boundary. A stop
+  arriving on the final busy retry now exits cleanly without recording a
+  heartbeat failure or redispatching; the existing deadline guard remains
+  covered.
+- Fixed `_LifecycleJSONScan.string()` to reject ordinary text after a pending
+  high surrogate. Persisted embedded geography now reports `INVALID_SNAPSHOT`.
+- `app.tests.test_i2_cold_import` — 16 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 5 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `py_compile` for the changed source/tests — exit 0.
+- `git diff --check` — exit 0.
+- A combined scenario/world/I2/I3 unittest invocation ran 55 tests but exited
+  with two `EXECUTION_STORAGE_BUSY` errors in world initialization; the same
+  scenario and world suites passed when rerun separately, and the I2/I3 suites
+  passed in their focused invocation. No result from the failed combined run
+  is counted as a pass.
+- No independent review, merge, CI, product generation, live/paid/network/
+  model/browser/device operation, or external database service was used.
+- Source/test/receipt commit and exact remote head are recorded only after the
+  authorized push and PR readback; no unverified SHA is written here.
+
+R5 constrained fix continuation: i2-fix-r5-20261129
+
+- Restored the complete historical I3 section above without deleting its prior validation, blocker, head, or PR delivery evidence.
+- Wrapped malformed UTF-8 persisted snapshot text at the `_lc_root_row()` boundary; cold restore and live mutation now expose stable `WorldError('INVALID_SNAPSHOT', ...)` instead of raw sqlite3.OperationalError.
+- Added persisted snapshot-root structure validation before frozen and explicit-scenario checks. `{}`, `[]`, `null`, scalar roots, and incomplete root objects now return `INVALID_SNAPSHOT`.
+- Fenced actor heartbeat stop through the final busy re-raise and maintenance failure recording. An `Attempt.finish()` stop racing after the heartbeat check now exits cleanly without recording `EXECUTION_STORAGE_BUSY` as actor failure.
+- `app.tests.test_i2_cold_import` — 18 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 7 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- Focused server bounded-step and continuous-horizon selectors — 2 tests passed.
+- Focused actor/coordinator heartbeat selectors — 4 tests passed.
+- `python3 -B -m py_compile app/world.py app/actor_execution.py app/tests/test_i2_cold_import.py app/tests/test_issue3_heartbeat_reopen.py` — exit 0.
+- `git diff --check` — exit 0.
+- No credentials, paid/live/model/browser/device/database service, CI, merge, or self-review was used; review status remains not-started.
+- Source/test/receipt commit and exact remote head are recorded only after the authorized push and PR readback; no unverified SHA is written here.
+
+R6 constrained fix continuation: i2-fix-r6-20261129
+
+- Preserved the existing `issue/i2` worktree and all prior I2/I3 source, tests,
+  receipt history, and untracked relay artifacts.
+- Extended the strict persisted-geography restore boundary through the
+  `_lc_geo_query(...).fetchone()` for `world_constants.value` and `sha256`.
+  Non-busy malformed UTF-8 fetch failures now become stable
+  `WorldError('INVALID_SNAPSHOT', ...)` in both cold and live restore; an
+  authoritative SQLite busy/locked code remains `EXECUTION_STORAGE_BUSY`.
+- Removed exception-text matching for `locked`/`busy` from snapshot-row
+  classification. `_lc_root_row()` now uses only the SQLite error code/base
+  code, so malformed snapshot text containing `busy` remains
+  `INVALID_SNAPSHOT` and cannot enter the storage-busy retry domain.
+- Added focused regressions for malformed UTF-8 in persisted geography value
+  and digest fields across cold/live restore, plus malformed snapshot text
+  containing `busy` across cold/live restore.
+
+R6 local validation
+
+- `app.tests.test_i2_cold_import` — 20 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 7 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- Focused actor/coordinator heartbeat and server bounded-run selectors — 6
+  tests passed.
+- `python3 -B -m py_compile` for the changed source/test set and preserved
+  I2/I3 modules — exit 0.
+- `git diff --check` — exit 0.
+- No independent review or self-review, merge, CI, product generation, live/
+  paid/model/browser/device operation, or external service/database call was
+  used for validation.
+
+R6 external delivery
+
+- Source/test/receipt commit and exact remote `issue/i2` head are recorded only
+  after the authorized push and PR readback; no unverified SHA is written here.
+- PR #16 remains open at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Review status: not-started; no merge or self-review was performed.
+
+R7 constrained fix continuation: i2-fix-r7-20261129
+
+- Preserved the existing `issue/i2` worktree, required integrated base,
+  prior I2/I3 source and tests, complete receipt history, and untracked relay
+  artifacts.
+- Fixed only the direct no-owner geography restore boundary: the strict
+  classification now covers `db.execute(...).fetchone()` for
+  `world_constants.value` and `sha256`.
+- Malformed UTF-8 fetch failures now map to stable
+  `WorldError('INVALID_SNAPSHOT', ...)`; fetch-time SQLite busy/locked
+  classification uses the authoritative SQLite error code/base code and does
+  not inspect exception text.
+- Added a focused `Adjudicator.preview` direct-restore regression covering
+  malformed UTF-8 in both persisted geography fields.
+
+R7 local validation
+
+- `app.tests.test_i2_cold_import.I2ColdImportTests.test_adjudicator_preview_direct_restore_classifies_malformed_geography_fetch` — 1 test passed.
+- `app.tests.test_i2_cold_import` — 21 tests passed.
+- `app.tests.test_scenario` — 21 tests passed.
+- `app.tests.test_world` — 13 tests passed.
+- `app.tests.test_issue3_heartbeat_reopen` — 7 tests passed.
+- `python3 -B -m py_compile` for the changed source/test set and preserved
+  I2/I3 modules — exit 0.
+- `git diff --check` — exit 0.
+- No credentials, paid/live/model/browser/device operation, external database
+  service, CI, merge, or self-review was used for validation; review remains
+  not-started.
+
+R7 external delivery
+
+- Source/test/receipt commit pushed: `1c4b221e9b82320e4e6428d04375aea3cd1468f9`.
+- Remote `issue/i2` read back at that exact head after the authorized push.
+- PR #16 remains OPEN at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+  with required base `d982ac578113fc9bb74dbdd6422db5831068d5a2`.
+- A receipt-only follow-up is required to carry this post-push readback into
+  the committed audit history; its final remote head is written to the relay
+  JSON only after that push and readback.
+
+R8 constrained fix continuation: i2-fix-r8-20261129
+
+- Preserved the existing `issue/i2` worktree, required integrated base,
+  prior I2/I3 source and tests, complete receipt history, and untracked relay
+  artifacts.
+- Fixed only `_lc_validate_snapshot_root`: legacy v1/P071 roots may omit
+  `pathology_sha256` and use `pathology_frozen_at=False` without schema refusal.
+- Kept `_check_frozen_pathology` as the identity authority, so a later
+  snapshot that tampers with the first snapshot's pathology marker or digest
+  remains `FROZEN_PATHOLOGY`, not `INVALID_SNAPSHOT`.
+- Added focused I2 cold-restore and first-snapshot tampering regressions, and
+  updated the existing P07.1 disease legacy case to use the historical false
+  marker.
+
+R8 local validation
+
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_i2_cold_import` — exit 0; 23 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_disease` — exit 0; 14 tests passed.
+- `python3 -B -m py_compile app/world.py app/actor_execution.py app/coordinator_maintenance.py app/coordinator_scheduler.py app/scenario.py app/tests/test_i2_cold_import.py app/tests/test_disease.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_scenario.py` — exit 0.
+- `git diff --check` — exit 0.
+- No credentials, paid/live/model/browser/device operation, external database
+  service, CI, merge, or self-review was used for validation; review remains
+  not-started.
+
+R8 external delivery
+
+- Source/test commit pushed: `dccaac7ff2d8ad189cf4a6a3eb6f24909019b04b`.
+- Remote `issue/i2` read back at that exact head after the authorized push.
+- PR #16 remains OPEN at https://github.com/HKLHaoBin/civilization-theatre/pull/16
+  with required base `d982ac578113fc9bb74dbdd6422db5831068d5a2`.
+- Verified R8 PR update comment:
+  https://github.com/HKLHaoBin/civilization-theatre/pull/16#issuecomment-7269069368
+- This receipt-only follow-up carries the post-push readback into the audit
+  history; its final remote head is written to the relay JSON only after the
+  follow-up push and readback.
+- Review status: not-started; no merge or self-review was performed.
 Issue #5 material-chain worker receipt — implementation stage
 
 Worktree
@@ -886,3 +1135,150 @@ External delivery
 - `gh pr view 15 -R HKLHaoBin/civilization-theatre` readback after the R6 push/body update — PR 15 open, base `main` at `b58a15ec1c0f74d0fc8ae07871e48d49b71f2774`, head `issue/i6` at `dcd3dbb9b52f0012bc3c357ac43b67ffe48f46b4`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/15`.
 - This final receipt update is delivered in a follow-up receipt commit; its remote head is read back again before the required stage JSON is written.
 - No merge or self-review was performed.
+
+Issue #2 integration-only worker receipt — integrate current main R1
+
+Stage
+- Worktree: D:/Dev/src/civilization-theatre-workers/i2
+- Branch: issue/i2
+- PR: https://github.com/HKLHaoBin/civilization-theatre/pull/16
+- Relay stage: i2-integrate-main-r1-20261129
+- Child session: local-a78a1def422739680fffad3ded61c6bb25a5dc1cec05105879600af97dc3ef9a
+- Reviewed base: d982ac578113fc9bb74dbdd6422db5831068d5a2
+- issue/i2 head before integration: 39c81fd34d0083d30453c6720aea39589ff743b7
+- Integration base fetched from origin/main: 47b8ee987a2fc788ab244c877631e4e718e9869c
+
+Integration and conflict resolution
+- Verified the requested worktree root, branch, pre-merge head, and untracked worker artifacts before changing tracked files.
+- Ran `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` — exit 0; origin/main read back as `47b8ee987a2fc788ab244c877631e4e718e9869c`, and origin/issue/i2 read back as `39c81fd34d0083d30453c6720aea39589ff743b7`.
+- Ran `git merge --no-edit origin/main` — the merge stopped only for content conflicts in `WORKER-RECEIPT.md`, `app/tests/test_issue3_heartbeat_reopen.py`, and `app/world.py`; the I5/I6/I7 source, tests, scenarios, and contracts auto-merged.
+- Resolved `WORKER-RECEIPT.md` by retaining the complete I2 receipt history and the fetched I5/I6/I7 receipt histories; no stage record was dropped.
+- Resolved `app/world.py` by retaining I2 live-ledger prepayment in `_public()` while adding the main-side crisis public projection and excluding the redacted crisis overlay from dynamic-state persistence.
+- Resolved `app/tests/test_issue3_heartbeat_reopen.py` by retaining the I3 stop sentinel and patch-based race regression, and using the canonical geography source digest so CRLF checkout bytes do not create false SOURCE_DRIFT.
+- Preserved the main-side finite 64 MiB production lifecycle cap. The I2 poison/split regressions retain their former 16 MiB bounded fixture through a scoped test-only class-cap patch; production behavior is not reduced.
+- Preserved all existing untracked worker prompts, logs, relay JSON files, and acceptance artifacts; no reset, clean, stash, force-push, commit drop, or history rewrite was used.
+
+Validation commands and exits
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_i2_cold_import` — exit 0; 23 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' python3 -B -m unittest -v app.tests.test_disease` — exit 0; 14 tests passed.
+- `python3 -B -m py_compile` for the merged I2/I3/I5/I6/I7 source and focused test modules — exit 0.
+- `git diff --cached --check` — exit 0 before the integration receipt append; it is rerun after staging this receipt.
+
+Unverified layers and blockers
+- Independent final review remains not-started; this worker did not self-review or merge PR #16.
+- No CI, native rebuild, VM, browser, device, release, model, paid, credential, live-service, external database, or destructive operation was run or claimed.
+- The merge commit and final remote head are recorded only after commit, push, PR readback, and exact-head verification.
+
+External delivery readback
+- Integration merge commit: `fbcd6200419d13a168fbb36f912c4d1e203a508d`, with parents `39c81fd34d0083d30453c6720aea39589ff743b7` and `47b8ee987a2fc788ab244c877631e4e718e9869c`.
+- `git push origin issue/i2` — exit 0; remote advanced `39c81fd..fbcd620`.
+- `git ls-remote origin refs/heads/issue/i2` — returned `fbcd6200419d13a168fbb36f912c4d1e203a508d`.
+- `gh pr view 16 -R HKLHaoBin/civilization-theatre` readback — PR 16 open, base `main` at `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` at `fbcd6200419d13a168fbb36f912c4d1e203a508d`, `mergeable=MERGEABLE`, `mergeStateStatus=CLEAN`, URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`.
+- The branch push updated PR #16 automatically; no body or comment change was needed.
+- No merge or self-review was performed. The receipt-only readback commit is pushed separately before the required stage JSON is written.
+
+Issue #2 post-integration schema fix — R9
+
+Stage and preserved candidate
+- Relay stage: `i2-fix-r9-20261129`.
+- Child session: `local-7aaf34c4f0f663683f66b1aa51108b55bf8cfd2c99510ae3e22f48a543e02120`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i2`, `issue/i2`.
+- Exact entry local and remote head: `12dda04838ce919c2ad3c524a444275326082867`.
+- Integrated base remains `47b8ee987a2fc788ab244c877631e4e718e9869c`; its ancestry was checked locally and PR #16 still reports it as the `main` base.
+- Read this complete receipt and `C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-review-findings-r9.md` before fixing the three supplied findings.
+- Preserved the existing linked worktree, complete I1/I2/I3/I5/I6/I7 receipt history, integrated implementation contracts, and all 37 pre-existing untracked worker/acceptance artifacts. No reset, clean, stash, rebase, merge, force-push, history rewrite, or unrelated deletion was performed.
+
+Constrained fixes and regressions
+- Rebound only `geography_sha256` in the checked-in `crisis-v1-iron-4/5/6.json` packs from the observed CRLF checkout hash `7557c815c98c41a289745b60267cbbc807a01b2a101b70d402e242c56d3570bd` to the verified canonical-LF source hash `c57b051cd37e8d866418b1b67ec7398c56997843498490676112c004270a687f`. Geography content and `app/data/SOURCES.json` provenance remain unchanged, and production digest verification was not weakened.
+- Added actual temporary-world initialization coverage for every checked-in 4/5/6-country crisis pack, including metadata/source-digest agreement and LF/CRLF identity equivalence.
+- `_lc_root_json()` now rejects a missing row before the live-owner path indexes or splits it. `_lc_cold1136_existing()` rejects an existing empty snapshots table with stable `INVALID_SNAPSHOT`, rather than falling through into world creation and duplicate-table errors.
+- The cold writer records snapshots-table existence inside its original `BEGIN IMMEDIATE` transaction before `CREATE TABLE IF NOT EXISTS`. Only the table created by that transaction may take the existing empty-new-world path; a table created between the outer path probe and writer acquisition remains an invalid existing save. The original quoted root-row fetch, owner cleanup, and native admission/deadline behavior remain in place.
+- Added live/cold empty-table regressions with and without an intents table, unchanged-database-byte assertions, and a writer-boundary creation-race regression.
+- `_lc_validate_snapshot_root()` permits a missing `pathology_sha256` only when `pathology_frozen_at is False`, the P071 legacy JSON-false marker. Modern integer markers (including 0 and 1) require the digest; other non-legacy marker types remain invalid.
+- Retained P071 false-marker restore compatibility. Missing modern digest roots fail with `INVALID_SNAPSHOT`; wrong digest or marker identity against immutable genesis remains `FROZEN_PATHOLOGY`, including the existing submit pre-guard path. Added/updated focused I2 and disease regressions without relaxing rollback or no-operation/no-reservation assertions.
+- AST scope verification found changes only in `WorldStore.initialize`, `_lc_validate_snapshot_root`, `_lc_root_json`, and `_lc_cold1136_existing`; no world definition was added or removed. Each crisis pack changed only its geography digest field.
+
+Permitted final local validation
+- Commands used `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch'` and `PYTHONDONTWRITEBYTECODE=1`; database coverage was limited to test-created temporary local SQLite fixtures.
+- `python3 -B -m unittest -v app.tests.test_i2_cold_import` — final separate run exit 0; 26 tests passed.
+- `python3 -B -m unittest -v app.tests.test_issue3_heartbeat_reopen` — exit 0; 7 tests passed.
+- `python3 -B -m unittest -v app.tests.test_scenario` — exit 0; 21 tests passed.
+- `python3 -B -m unittest -v app.tests.test_disease` — final separate run exit 0; 14 tests passed.
+- `python3 -B -m unittest -v app.tests.test_crisis` — exit 0; 13 tests passed, including actual initialization of all three checked-in crisis packs.
+- The five final passing suite results total 81 tests; they are separate invocations, not a claimed single combined-suite pass.
+- `python3 -B -m py_compile` for the changed source/tests and preserved I2/I3/I5/I6/I7 modules — exit 0. The exact selection was `app/world.py app/actor_execution.py app/coordinator_execution.py app/coordinator_maintenance.py app/coordinator_scheduler.py app/scenario.py app/adjudication.py app/crisis.py app/actors.py app/material_chain.py app/product_cli.py app/server.py app/tests/test_i2_cold_import.py app/tests/test_issue3_heartbeat_reopen.py app/tests/test_scenario.py app/tests/test_disease.py app/tests/test_crisis.py app/tests/test_issue5_i3_compatibility.py app/tests/test_issue5_cross_chain_v1.py app/tests/test_i6_fix_r3.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_i6_fix_r6.py app/tests/test_issue7_contract.py`.
+- `git diff --check` — exit 0.
+- Earlier attempts are retained as failed results: I2 and one disease initialization hit the existing `EntryBudget.check()` `EXECUTION_STORAGE_BUSY` boundary; disease characterization also exposed the outdated root missing-digest expectation and then the distinct submit pre-guard ordering. The assertions now distinguish `INVALID_SNAPSHOT` at the root decoder from the unchanged `FROZEN_PATHOLOGY` submit guard. Final separate reruns passed without changing production deadlines, retry policy, ledger limits, or source verification. No failed attempt is counted as a pass.
+
+Intended source/tests/data/receipt delivery
+- `app/world.py`
+- `app/tests/test_i2_cold_import.py`
+- `app/tests/test_disease.py`
+- `app/tests/test_crisis.py`
+- `app/data/scenarios/crisis-v1-iron-4.json`
+- `app/data/scenarios/crisis-v1-iron-5.json`
+- `app/data/scenarios/crisis-v1-iron-6.json`
+- `WORKER-RECEIPT.md`
+
+Safety, review, and delivery boundary
+- No credential, live/paid provider, model, browser, device, external/product/private database, CI, native rebuild, release, or product-acceptance operation was performed. Network transport is limited to the explicitly requested Git/GitHub PR delivery and readback.
+- Review remains `not-started`: no self-review, independent review, approval, or merge was performed.
+- Existing unrelated acceptance blockers in the preserved receipt history remain unclaimed. This stage verifies only the supplied integration/schema fixes and the permitted focused/static checks.
+- PR: `https://github.com/HKLHaoBin/civilization-theatre/pull/16`. Source delivery SHA and remote readback are added only after the authorized commit/push; the exact final remote head belongs in `.worker-stage-i2-fix-r9.json` after final delivery verification.
+
+R9 source delivery readback
+- Source/tests/data/receipt commit: `c815311b5b19fa11d2a3a37f39383355f54b9419`; its parent is the exact supplied entry head `12dda04838ce919c2ad3c524a444275326082867`.
+- The committed name/status list contains only the eight intended files above, all modified rather than deleted. The complete pre-R9 receipt remains an unchanged prefix and all 37 inherited untracked artifacts remain outside the commit.
+- `git push origin issue/i2` — exit 0; remote advanced `12dda04..c815311`.
+- `git ls-remote origin refs/heads/issue/i2` — exit 0; exact source-delivery head read back as `c815311b5b19fa11d2a3a37f39383355f54b9419`.
+- `gh pr view 16 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`, state `OPEN`, base `main` / `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` / `c815311b5b19fa11d2a3a37f39383355f54b9419`.
+- This receipt-only follow-up records the verified source delivery; it makes no source/test/data change after the passing focused checks. The final receipt commit, remote head, PR delivery note, and exact PR URL are read back separately before writing `.worker-stage-i2-fix-r9.json`.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
+
+Issue #2 post-integration digest contract fix — R10
+
+Stage and preserved candidate
+- Relay stage: `i2-fix-r10-20261201`.
+- Child session: `local-cd3ef1b1303bc7d40d3163114d818fafdd80609b2d8ff5b419b3fd3d169ba4c1`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i2`, `issue/i2`.
+- Exact entry local and remote head: `a2beb039a8597d0bbb5bd0731ff7014a0983ccb1`.
+- Integrated base remains `47b8ee987a2fc788ab244c877631e4e718e9869c`; its ancestry was verified locally and PR #16 still reports it as the `main` base.
+- Read the complete receipt and `C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-review-findings-r10.md` before editing.
+- Preserved the existing linked worktree, complete I1/I2/I3/I5/I6/I7 receipt history, integrated contracts, and all pre-existing untracked worker/acceptance artifacts. No reset, clean, stash, rebase, merge, force-push, history rewrite, or unrelated deletion was performed.
+
+Constrained fix and regression coverage
+- Updated the direct I5 synthetic scenario builders in `app/tests/test_issue5_cross_chain_v1.py` and the direct I6 synthetic scenario builders in `app/tests/test_i6_fix_r4.py` and `app/tests/test_i6_fix_r5.py` to use the canonical-LF `app.scenario.source_digest` contract.
+- Added `CrossChainTests.test_world_initialization_uses_canonical_geography_digest_for_lf_and_crlf`, which initializes the same I5 scenario against temporary LF and CRLF geography sources, asserts equal canonical digests, and proves both worlds initialize successfully.
+- Kept `WorldStore.initialize()` as the sole strict source-drift authority. No raw-byte alternate digest, SOURCE_DRIFT bypass, arbitrary accepted digest, production compatibility path, or unrelated production change was added.
+- Preserved all I2/I3 and integrated I5/I6/I7 source/test contracts, receipt history, and untracked artifacts.
+
+R10 permitted checks and exits
+- Entry control: the two selected I5 initialization selectors exited 1 with 2 `SOURCE_DRIFT` errors; the selected I6 R4/R5 selectors exited 1 with 4 `SOURCE_DRIFT` errors before the fix.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_issue5_cross_chain_v1.CrossChainTests.test_world_initialization_uses_canonical_geography_digest_for_lf_and_crlf` — exit 0; 1 LF/CRLF initialization regression passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_issue5_cross_chain_v1` — exit 0; 5 I5 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_crisis.CrisisTests.test_fresh_four_five_six_country_crisis_worlds_initialize` — exit 0; 6 I6/initialization tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_i2_cold_import.I2ColdImportTests.test_canonical_source_digest_accepts_checkout_line_endings_only app.tests.test_i2_cold_import.I2ColdImportTests.test_source_validation_is_strict_before_digest_and_lone_cr_is_source_drift` — exit 0; 2 canonicalization/source-drift regressions passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m py_compile app/world.py app/scenario.py app/material_chain.py app/tests/test_issue5_cross_chain_v1.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_crisis.py app/tests/test_i2_cold_import.py` — exit 0.
+- `git diff --check` — exit 0.
+- No credential, live/paid provider, model, browser, device, external database, CI, release, merge, approval, or self-review operation was performed or claimed. Git/GitHub transport is limited to the explicitly requested branch/PR delivery and readback.
+
+Intended source/tests/receipt delivery
+- `app/tests/test_issue5_cross_chain_v1.py`
+- `app/tests/test_i6_fix_r4.py`
+- `app/tests/test_i6_fix_r5.py`
+- `WORKER-RECEIPT.md`
+- Source delivery commit, exact remote head, PR update URL, and final receipt follow-up readback are recorded only after the authorized commit/push and exact GitHub readback; no unverified SHA or URL is written here.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
+
+R10 source delivery readback
+- Source/tests/receipt delivery commit: `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`; its parent is the exact supplied entry head `a2beb039a8597d0bbb5bd0731ff7014a0983ccb1`.
+- The committed name/status list contains only the four intended files above, all modified rather than deleted; all pre-existing untracked worker/acceptance artifacts remain outside the commit.
+- `git push origin issue/i2` — exit 0; remote advanced `a2beb03..6901d32`.
+- `git ls-remote origin refs/heads/issue/i2` — exit 0; exact source-delivery head read back as `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`.
+- `gh pr comment 16 --repo HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-r10-comment.md` — exit 0; R10 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16#issuecomment-7300671542`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7300671542` — exit 0; exact R10 comment body and URL were read back.
+- `gh pr view 16 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`, state `OPEN`, base `main` / `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` / `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`.
+- This receipt-only follow-up records the verified source delivery. Its final receipt commit and exact remote head are read back separately before writing `.worker-stage-i2-fix-r10.json`.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
