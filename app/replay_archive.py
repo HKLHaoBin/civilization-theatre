@@ -274,7 +274,7 @@ def _validate_queue(state):
         sequences.add(node['seq'])
 
 
-def _validate_public_state(state, persons):
+def _validate_public_state(state, persons, canonical_place_ids=None):
     countries = state.get('countries')
     places = state.get('places')
     if type(countries) is not list or type(places) is not list:
@@ -310,6 +310,10 @@ def _validate_public_state(state, persons):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         place_ids.add(place['id'])
 
+    if (canonical_place_ids is not None
+            and not place_ids <= canonical_place_ids):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    neighbor_ids = place_ids if canonical_place_ids is None else canonical_place_ids
     for place in places:
         for neighbor in place['neighbors']:
             if type(neighbor) is str:
@@ -318,7 +322,7 @@ def _validate_public_state(state, persons):
                 reference = neighbor.get('to')
             else:
                 reference = None
-            if not _nonempty_text(reference) or reference not in place_ids:
+            if not _nonempty_text(reference) or reference not in neighbor_ids:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
     for person in persons:
@@ -716,7 +720,7 @@ def _validate_auxiliary_state(state, person_ids, genesis):
     _validate_crisis_state(state, person_ids)
 
 
-def _validate_route_state(state):
+def _validate_route_state(state, *, canonical_place_ids=None):
     """Validate the common state shape consumed by replay read routes."""
     if type(state) is not dict or not _ROUTE_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -732,7 +736,8 @@ def _validate_route_state(state):
     if 'queue' in state:
         _validate_queue(state)
     person_ids = _validate_persons(state['persons'])
-    place_ids = _validate_public_state(state, state['persons'])
+    place_ids = _validate_public_state(
+        state, state['persons'], canonical_place_ids)
     _validate_economy_state(state, place_ids)
     _validate_events(state['events'])
     _validate_edges(state, place_ids)
@@ -740,7 +745,7 @@ def _validate_route_state(state):
     return person_ids
 
 
-def _validate_state(state, sequence, world_id):
+def _validate_state(state, sequence, world_id, *, canonical_place_ids=None):
     if type(state) is not dict or not _REQUIRED_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     if state.get('world_id') != world_id or type(state.get('revision')) is not int:
@@ -757,10 +762,10 @@ def _validate_state(state, sequence, world_id):
     for key in ('ledger', 'pathology', '_observations', '_messages'):
         if type(state[key]) is not dict:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    return _validate_route_state(state)
+    return _validate_route_state(state, canonical_place_ids=canonical_place_ids)
 
 
-def _validate_legacy_state(state, sequence, world_id):
+def _validate_legacy_state(state, sequence, world_id, *, canonical_place_ids=None):
     """Keep the original four-file manifest compatible with old fixtures."""
     if (type(state) is not dict or state.get('world_id') != world_id
             or type(state.get('revision')) is not int
@@ -769,12 +774,50 @@ def _validate_legacy_state(state, sequence, world_id):
     persons = state.get('persons')
     if type(persons) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    return _validate_route_state(state)
+    return _validate_route_state(state, canonical_place_ids=canonical_place_ids)
 
 
 def _table_columns(db, table):
     return {row[0] for row in db.execute(
         'SELECT name FROM pragma_table_info(?)', (table,))}
+
+
+def _canonical_place_ids(db):
+    """Load the immutable geography registry written beside snapshots."""
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'world_constants' not in tables:
+        return None
+    if not {'key', 'value', 'sha256'} <= _table_columns(db, 'world_constants'):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    rows = db.execute(
+        "SELECT value,sha256 FROM world_constants WHERE key='geography'").fetchall()
+    if len(rows) != 1:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    raw, expected = rows[0]
+    if (type(raw) is not str or type(expected) is not str
+            or re.fullmatch(r'[0-9a-f]{64}', expected) is None
+            or hashlib.sha256(raw.encode('utf-8')).hexdigest() != expected):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    try:
+        geography = _strict_json(raw)
+    except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+    if type(geography) is not dict or not geography:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    place_ids = set(geography)
+    if any(not _nonempty_text(place_id) for place_id in place_ids):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for place_id, place in geography.items():
+        if (type(place) is not dict or place.get('id') != place_id
+                or type(place.get('neighbors')) is not list):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        for neighbor in place['neighbors']:
+            if (type(neighbor) is not dict
+                    or not _nonempty_text(neighbor.get('to'))
+                    or neighbor['to'] not in place_ids):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    return place_ids
 
 
 def _validate_trace_decision(raw):
@@ -996,6 +1039,7 @@ def _validate_database(path, world_id, *, strict, immutable=False):
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             if not _TRACE_COLUMNS['intents'] <= _table_columns(db, 'intents'):
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            canonical_place_ids = _canonical_place_ids(db)
             rows = db.execute(
                 'SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
             if not rows:
@@ -1011,9 +1055,13 @@ def _validate_database(path, world_id, *, strict, immutable=False):
                 except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
                     raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
                 if strict:
-                    person_ids = _validate_state(state, sequence, world_id)
+                    person_ids = _validate_state(
+                        state, sequence, world_id,
+                        canonical_place_ids=canonical_place_ids)
                 else:
-                    person_ids = _validate_legacy_state(state, sequence, world_id)
+                    person_ids = _validate_legacy_state(
+                        state, sequence, world_id,
+                        canonical_place_ids=canonical_place_ids)
                 if genesis is None:
                     genesis = state
                 _validate_auxiliary_state(state, person_ids, genesis)

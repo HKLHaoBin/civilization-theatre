@@ -1088,6 +1088,53 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
 
+    def test_default_writer_archive_with_canonical_neighbor_refs_replays(self):
+        from app.replay import make_replay_server
+        from app.world import WorldStore
+
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as temporary:
+            root = Path(temporary)
+            writer_path = root / 'writer.sqlite'
+            writer = WorldStore(writer_path)
+            written = writer.initialize()
+            source_state = writer.snapshot()
+            local_place_ids = {place['id'] for place in source_state['places']}
+            neighbor_refs = {
+                neighbor['to'] if isinstance(neighbor, dict) else neighbor
+                for place in source_state['places']
+                for neighbor in place['neighbors']
+            }
+            self.assertTrue(neighbor_refs - local_place_ids)
+
+            archive = root / 'archive'
+            archive.mkdir()
+            archived_world = archive / 'world.sqlite'
+            shutil.copy2(writer_path, archived_world)
+            files = {'world.sqlite': hashlib.sha256(
+                archived_world.read_bytes()).hexdigest()}
+            for name in ('index.html', 'app.js', 'app.css'):
+                files[name] = hashlib.sha256(
+                    (ROOT / 'app/web' / name).read_bytes()).hexdigest()
+            manifest = archive / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'schema': 'replay-archive-v1',
+                'world_id': written['world_id'],
+                'files': files,
+            }, sort_keys=True), encoding='utf-8')
+
+            server = make_replay_server(
+                source_manifest=manifest, data_dir=archive,
+                web_root=ROOT / 'app/web', nonce='writer-r15', port=0)
+            try:
+                replayed = server.replay_world.snapshot()
+                self.assertEqual(replayed['world_id'], written['world_id'])
+                self.assertEqual(
+                    {place['id'] for place in replayed['places']},
+                    local_place_ids)
+                self.assertTrue(neighbor_refs - local_place_ids)
+            finally:
+                server.server_close()
+
     def test_strict_and_legacy_archives_reject_malformed_economy_trace_inputs_before_ready(self):
         from app.replay import make_replay_server
 

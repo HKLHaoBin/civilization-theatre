@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R15
+
+- Stage: `i4-fix-r15-20261202`; child session: `local-d27e8759643d906fe02ce2dc14f238b8391bb0fc5f1318565ed5d27c48742f56`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `2babc26f152aaae43c00ca873e64dd29b48ae7fc`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` remains the requested base and is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the canonical writer/archive place-reference contract in `app/replay_archive.py`: writer archives with `world_constants.geography` now admit neighbor `to` IDs from the immutable writer geography registry even when those IDs are outside the projected `state['places']`; the registry digest, shape, local-place subset, and all neighbor targets remain validated, while archives without that registry retain the prior local-ID safety rule.
+- Added `ReplayAdmissionContractTests.test_default_writer_archive_with_canonical_neighbor_refs_replays`, which calls the real default `WorldStore.initialize()`, copies its writer-produced `world.sqlite` into a manifest archive, admits it through `make_replay_server`, and reads the replay snapshot. The entry-candidate control reproduction failed normal writer archive admission with `INCOMPATIBLE_ARCHIVE` before this fix.
+- Focused post-fix regression: 2 tests passed, including the writer archive replay and strict/legacy unknown-neighbor/edge rejection. `app.tests.test_issue4_replay_contract` passed 42 tests. `app.tests.test_server app.tests.test_web_assets` passed 12 tests. The frontend card-validation regression passed 3 checks.
+- Permitted static checks passed: `py_compile` for replay/archive/replay/server/world/adjudicator and the Issue #4 contract test, Node syntax checks for `app/web/app.js` and `app/web/settings.js`, and `git diff --check`.
+- Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched. Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Source/tests/receipt commit, push, PR update comment, exact remote head, and PR readback will be recorded in the verified delivery follow-up below.
+
 # Issue #4 constrained fix/re-review R14
 
 - Stage: `i4-fix-r14-20261202`; child session: `local-4e22ba41526dd2f95641f268118db04315ddd17530d1842492f50832a8c5cddc`.
