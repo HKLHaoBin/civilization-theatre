@@ -7,7 +7,11 @@
 - Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for future and stale producer bases, unrelated later commit visibility, missing delivered/responded crisis private rows, and scheduled/sent crisis rows incorrectly rendered as delivered; a valid delivered inverse remains readable.
 - Permitted checks: `app.tests.test_issue4_replay_contract` passed 35 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
-- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery and exact remote/PR readback will be recorded after delivery; no values are fabricated.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `d12de2839139fc39ae466bdf9e9d99bca026f849`; it contains only the three intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `d12de2839139fc39ae466bdf9e9d99bca026f849`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `d12de2839139fc39ae466bdf9e9d99bca026f849`.
+- This receipt-only follow-up is documentation-only after the verified source push; its final remote head and final PR readback will be verified after the follow-up push. Review remains `not-started`; no self-review or merge was performed.
 
 # Issue #4 constrained fix/re-review R8
 
