@@ -412,6 +412,32 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
             make_replay_server(**self.fixture.kwargs())
 
+    def test_uncommitted_future_base_decision_is_rejected_before_state_render(self):
+        from app.replay import make_replay_server
+        decision = {
+            'world_id': self.fixture.world_id, 'base_revision': 999,
+            'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+            'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+        }
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.executescript(
+                'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+            db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                       ('intent-1', 'person-1', '{}', None))
+            db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                       ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+            db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                       ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+            db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                ('intent-1', 'proposal', 0, 1),
+                ('intent-1', 'decision', 1, 1)))
+            db.commit()
+        self.fixture._write_manifest()
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
     def test_committed_trace_receipts_require_effect_and_exact_identity_before_ready(self):
         from app.replay import make_replay_server
         decision = {
@@ -442,6 +468,9 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         cases = (
             ('missing effect', lambda receipt: receipt.pop('effect')),
             ('missing identity', lambda receipt: receipt.pop('person_id')),
+            ('missing status', lambda receipt: receipt.pop('status')),
+            ('bogus status', lambda receipt: receipt.update(status='bogus')),
+            ('non-terminal status', lambda receipt: receipt.update(status='prepared')),
         )
         for label, mutate in cases:
             with self.subTest(case=label):
@@ -449,6 +478,7 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                 receipt = {
                     'world_id': self.fixture.world_id,
                     'person_id': 'person-1', 'intent_id': 'intent-1',
+                    'status': 'committed',
                     'decision_version': 1, 'time': 0,
                     'effect': {'effects': [{'action': 'wait'}]},
                 }
@@ -484,7 +514,8 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         }
         receipt = {
             'world_id': self.fixture.world_id, 'person_id': 'person-1',
-            'intent_id': 'intent-1', 'decision_version': 1, 'time': 0,
+            'intent_id': 'intent-1', 'status': 'committed',
+            'decision_version': 1, 'time': 0,
             'effect': {'effects': [{'action': 'investigate', 'due': 86400}]},
         }
         with closing(sqlite3.connect(self.fixture.db)) as db:
@@ -514,7 +545,8 @@ class ReplayAdmissionContractTests(unittest.TestCase):
             decision = decisions[0][2]
             receipt = {
                 'world_id': self.fixture.world_id, 'person_id': 'person-1',
-                'intent_id': 'intent-1', 'decision_version': receipt_version,
+                'intent_id': 'intent-1', 'status': 'committed',
+                'decision_version': receipt_version,
                 'time': 0, 'effect': {'effects': [{'action': 'wait'}]},
             }
             with closing(sqlite3.connect(self.fixture.db)) as db:
@@ -588,7 +620,8 @@ class ReplayAdmissionContractTests(unittest.TestCase):
             decision_data = decision()
             receipt = {
                 'world_id': self.fixture.world_id, 'person_id': 'person-1',
-                'intent_id': 'intent-1', 'decision_version': 1,
+                'intent_id': 'intent-1', 'status': 'committed',
+                'decision_version': 1,
                 'time': 0, 'effect': {'effects': [{'action': 'wait'}]},
             }
             with closing(sqlite3.connect(self.fixture.db)) as db:
@@ -637,7 +670,8 @@ class ReplayAdmissionContractTests(unittest.TestCase):
             }
             receipt = {
                 'world_id': self.fixture.world_id, 'person_id': 'person-1',
-                'intent_id': 'intent-1', 'decision_version': 1, 'time': 0,
+                'intent_id': 'intent-1', 'status': 'committed',
+                'decision_version': 1, 'time': 0,
                 'effect': {'effects': [{'action': 'wait'}]},
             }
             db.execute('INSERT INTO intents VALUES (?,?,?,?)',

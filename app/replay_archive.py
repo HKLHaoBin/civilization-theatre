@@ -49,7 +49,8 @@ _TRACE_DECISION_KEYS = frozenset((
     'costs', 'benefits', 'effects'))
 _QUEUE_KEYS = frozenset(('id', 'seq', 'at', 'kind'))
 _TRACE_RECEIPT_KEYS = frozenset((
-    'world_id', 'person_id', 'intent_id', 'decision_version', 'time', 'effect'))
+    'world_id', 'person_id', 'intent_id', 'status', 'decision_version',
+    'time', 'effect'))
 _CRISIS_MESSAGE_KEYS = frozenset((
     'id', 'stimulus_id', 'intent_id', 'sender_person_id',
     'recipient_person_id', 'sender_country_id', 'recipient_country_id',
@@ -741,6 +742,7 @@ def _validate_trace_receipt(raw, world_id, intent_id, person_id, *, require_effe
             or receipt['world_id'] != world_id
             or receipt['person_id'] != person_id
             or receipt['intent_id'] != intent_id
+            or receipt.get('status') != 'committed'
             or type(receipt['decision_version']) is not int
             or receipt['decision_version'] < 1
             or type(receipt['time']) is not int or receipt['time'] < 0
@@ -836,6 +838,8 @@ def _validate_trace_tables(db, states, world_id):
         for version, visible in decisions:
             if (visible < proposal_visible
                     or (version > 1 and visible <= previous_visible)):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            if decision_rows[(intent_id, version)]['base_revision'] > visible:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             previous_visible = visible
         commits = [

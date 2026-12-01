@@ -1,3 +1,14 @@
+# Issue #4 constrained fix/re-review R11
+
+- Stage: `i4-fix-r11-20261202`; child session: `local-cb5f5ced1506bfbfe80d7bcd0c9ad66726c64538047de50cfcf2342feeb20224`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `204c26a067b3703217bc8eaf622afee96b0054ad`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied producer/receipt history gaps in `app/replay_archive.py`: every visible decision now requires `base_revision <= visible_from`, including decisions with no commit row, so an impossible future-base decision is refused before replay readiness and cannot reach `/api/state`; committed trace receipts now require exact producer terminal status `committed` in addition to the existing identity and effect-shape checks.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for an uncommitted future-base decision and missing, bogus, or non-terminal committed receipt statuses. Existing valid committed trace coverage remains readable.
+- Preserved all previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the two new focused regressions passed; `app.tests.test_issue4_replay_contract` passed 36 tests; `app.tests.test_server app.tests.test_web_assets` passed 12 tests; the frontend card-validation regression passed 3 checks; `py_compile` for the replay/server/world/source-test files exited 0; Node syntax checks for `app/web/app.js` and `app/web/settings.js` exited 0; `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source/tests/receipt delivery commit, exact remote head, PR update, and final readback will be appended after delivery.
+
 # Issue #4 constrained fix/re-review R10
 
 - Stage: `i4-fix-r10-20261202`; child session: `local-f13132c3e90e1f99048ff7664cb37f9322f981aad9db424edcc606b1a5fed93d`.
