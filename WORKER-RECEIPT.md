@@ -7,7 +7,11 @@
 - Preserved all previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
 - Permitted checks: the two new focused regressions passed; `app.tests.test_issue4_replay_contract` passed 36 tests; `app.tests.test_server app.tests.test_web_assets` passed 12 tests; the frontend card-validation regression passed 3 checks; `py_compile` for the replay/server/world/source-test files exited 0; Node syntax checks for `app/web/app.js` and `app/web/settings.js` exited 0; `git diff --check` exited 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
-- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source/tests/receipt delivery commit, exact remote head, PR update, and final readback will be appended after delivery.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- The final receipt follow-up is documentation-only after this verified source/tests push. Its final remote head and PR update/readback will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
 
 # Issue #4 constrained fix/re-review R10
 
