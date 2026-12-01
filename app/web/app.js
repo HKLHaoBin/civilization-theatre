@@ -10,7 +10,8 @@ const CARD_KEYS = ['values', 'interests', 'risk', 'mission'];
 export function cardChanges(input) {
   const changes = {};
   for (const key of CARD_KEYS) {
-    if (typeof input[key] !== 'string') throw new Error('人格卡四个字段都必须是字符串。');
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > 2000)
+      throw new Error('人格卡四个字段都必须是1至2000字的非空字符串。');
     changes[key] = input[key];
   }
   return changes;
@@ -462,7 +463,7 @@ export function boot(doc = document, fetcher = window.fetch.bind(window)) {
     drafts.set(id,changes); busy = true; stateGate.invalidate(); personGate.invalidate(); updateControls();
     show('card-feedback','正在保存前向修改…');
     try {
-      await api('/api/card',{person_id:id,changes});
+      await api('/api/card',{person_id:id,base_revision:snapshot.revision,changes});
       const verified = await loadState(null);
       const saved = snapshot?.persons.find(p => p.id === id)?.card;
       if (!verified || !CARD_KEYS.every(key => saved?.[key] === changes[key])) throw new Error('保存后的读回未确认一致，请重新读取核对；草稿已保留。');

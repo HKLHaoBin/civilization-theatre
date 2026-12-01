@@ -1,3 +1,16 @@
+# Issue #4 implementation R1
+
+- Stage: `i4-implementation-r1-20261201`; child session: `local-8008e693549b50ef07b512210c6dd36fab9fea7f290846fea44a0ecda7430b67`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`.
+- Exact entry base/head: `93806f7a2065abe283f9e26de663b97129e48b3e`; `origin/main` matched this SHA before editing.
+- The dirty comparison-only worktree `D:/Dev/src/civilization-theatre-workers/i4` was not read for implementation evidence and was not modified.
+- Scope implemented: strict replay archive admission and change detection, literal `python -m app.replay` readiness/bounded shutdown/refusal, read-only map/timeline/person routes, source-pinned browser assets, stale-card revision fencing, deterministic forward-only card validation, and a root-only successor supervisor wrapper around the existing 1488 lifecycle drain.
+- Frozen G1033/old fixture source files were not changed.
+- Added fake/contract coverage in `app/tests/test_issue4_replay_contract.py`; it uses temporary SQLite fixtures, local HTTP requests, source/DOM assertions, and no browser, model, provider, credential, device, or paid service.
+- Permitted checks currently passing: 7/7 Issue #4 contract tests; existing server/card/web contracts 13/13; targeted `py_compile`, Node syntax, and `git diff --check` are recorded after the final candidate readback.
+- A broader pre-existing actor activation regression attempt was not accepted as Issue #4 evidence: it stopped at `EXECUTION_STORAGE_BUSY` during `open_or_recover_window` before the target assertion. No source change was made for that unrelated storage-budget failure.
+- The frozen `app.tests.test_readonly_replay` evidence fixture is absent from this clean checkout (`evidence/p11-readonly-replay-v1`); that old fixture suite was not altered or claimed as passed.
+- Real browser navigation/request/DOM witness and product acceptance were not authorized and remain explicitly unverified. Live model/provider, credential, device, release, and CI acceptance were not run.
 
 
 # Issue #7 worker receipt

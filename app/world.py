@@ -4998,11 +4998,14 @@ class WorldStore:
                 return self._mutate(change)
         return self._mutate(change)
 
-    def edit_card(self, person_id, changes, *, coordinator=None):
+    def edit_card(self, person_id, changes, *, coordinator=None, expected_revision=None):
         if type(person_id) is not str or not person_id:
             raise WorldError('INVALID_PERSON', '人物标识必须为非空字符串')
         if type(changes) is not dict or not changes:
             raise WorldError('INVALID_CARD', '变更必须为非空对象')
+        if (expected_revision is not None
+                and (type(expected_revision) is not int or expected_revision < 1)):
+            raise WorldError('INVALID_CARD_VERSION', '人格卡基准版本必须为正整数')
         allowed = {'values', 'interests', 'risk', 'mission'}
         if not set(changes) <= allowed:
             raise WorldError('INVALID_CARD', '仅可编辑人格、利益、风险偏好和长期信念')
@@ -5010,6 +5013,8 @@ class WorldStore:
             if type(value) is not str or not value.strip() or len(value) > 2000:
                 raise WorldError('INVALID_CARD', '每项必须为非空字符串且不超过2000字')
         def change(state, db):
+            if expected_revision is not None and state['revision'] != expected_revision:
+                raise WorldError('STALE_CARD', '人物卡基准版本已变化，请重新读取后再提交')
             person = self._find(state['persons'], person_id, 'UNKNOWN_PERSON')
             person['card'] = {**person['card'], **changes}
             person['card_version'] = person.get('card_version', 1) + 1

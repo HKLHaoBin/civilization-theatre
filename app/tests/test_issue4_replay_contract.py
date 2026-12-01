@@ -1,0 +1,272 @@
+"""Issue #4 replay/server contracts; no real browser or provider acceptance."""
+from contextlib import closing
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRATCH = Path(os.environ.get('TMPDIR', 'C:/Users/We3q/AppData/Local/hermes/cache/scratch'))
+
+
+class Issue4ArchiveFixture:
+    def __init__(self, owner):
+        self.owner = owner
+        self.temp = tempfile.TemporaryDirectory(dir=SCRATCH)
+        self.root = Path(self.temp.name)
+        self.data = self.root / 'archive'
+        self.data.mkdir()
+        self.db = self.data / 'world.sqlite'
+        self.manifest = self.data / 'manifest.json'
+        self.world_id = str(uuid.uuid4())
+        self._write_database()
+        self._write_manifest()
+        owner.addCleanup(self.temp.cleanup)
+
+    @staticmethod
+    def _card(values='旧值'):
+        return dict(values=values, interests='关注本国', risk='谨慎', mission='维持秩序')
+
+    def _state(self, revision, card, events):
+        return {
+            'world_id': self.world_id,
+            'revision': revision,
+            'time': (revision - 1) * 86400,
+            'horizon': 90 * 86400,
+            'status': 'user_paused',
+            'mode': 'scripted',
+            'countries': [{'id': 'country-1', 'name': '测试国', 'color': '#245f4c'}],
+            'places': [{'id': 'place-1', 'name': '测试城', 'country_id': 'country-1',
+                        'population': 12, 'grain': 100, 'x': 10, 'y': 20,
+                        'neighbors': []}],
+            'persons': [{'id': 'person-1', 'name': '测试君主', 'country_id': 'country-1',
+                         'office': 'king', 'location': 'place-1', 'card': card,
+                         'card_version': revision, 'card_author': 'user' if revision > 1 else 'scenario'}],
+            'events': events,
+            'queue': [],
+            'in_transit': [],
+            'ledger': {'initial': 100},
+            'pathology': {},
+            '_observations': {'person-1': []},
+            '_messages': {'person-1': []},
+            '_config': {},
+            '_commands': [],
+            '_queue_seq': 0,
+        }
+
+    def _write_database(self):
+        first = self._state(1, self._card(), [])
+        second = self._state(2, self._card('只影响后续'), [
+            {'id': 'event-1', 'time': 86400, 'kind': 'card_edited',
+             'text': '角色卡已由用户前向修改：values', 'person_id': 'person-1'},
+        ])
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript(
+                'CREATE TABLE snapshots (seq INTEGER PRIMARY KEY, state TEXT NOT NULL);'
+                'CREATE TABLE intents (id TEXT PRIMARY KEY, person TEXT NOT NULL, '
+                'payload TEXT NOT NULL, receipt TEXT)')
+            for sequence, state in ((1, first), (2, second)):
+                db.execute('INSERT INTO snapshots VALUES (?, ?)',
+                           (sequence, json.dumps(state, ensure_ascii=False, sort_keys=True)))
+            db.commit()
+
+    def _write_manifest(self, *, world_override=None):
+        world = self.db.read_bytes()
+        files = {'world.sqlite': hashlib.sha256(world).hexdigest()}
+        for name in ('index.html', 'app.js', 'app.css'):
+            files[name] = hashlib.sha256((ROOT / 'app/web' / name).read_bytes()).hexdigest()
+        manifest = {'schema': 'replay-archive-v1',
+                    'world_id': world_override or self.world_id, 'files': files}
+        self.manifest.write_text(json.dumps(manifest, sort_keys=True), encoding='utf-8')
+
+    def kwargs(self, **overrides):
+        values = dict(source_manifest=self.manifest, data_dir=self.data,
+                      web_root=ROOT / 'app/web', nonce='issue4-test', port=0)
+        values.update(overrides)
+        return values
+
+
+class ReplayHTTPMixin:
+    def start_server(self, fixture):
+        from app.replay import make_replay_server
+        self.server = make_replay_server(**fixture.kwargs())
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                        kwargs={'poll_interval': 0.01})
+        self.thread.start()
+        self.addCleanup(self.stop_server)
+
+    def stop_server(self):
+        if getattr(self, 'server', None) is not None:
+            self.server.shutdown()
+            self.server.server_close()
+        if getattr(self, 'thread', None) is not None:
+            self.thread.join(5)
+            self.assertFalse(self.thread.is_alive())
+
+    def request(self, path, method='GET', body=None, headers=None):
+        connection = http.client.HTTPConnection('127.0.0.1',
+                                                 self.server.server_port,
+                                                 timeout=5)
+        try:
+            connection.request(method, path, body=body, headers=headers or {})
+            response = connection.getresponse()
+            raw = response.read()
+            content_type = response.getheader('Content-Type', '')
+            value = json.loads(raw) if raw and content_type.startswith('application/json') else raw
+            return response.status, value, dict(response.getheaders())
+        finally:
+            connection.close()
+
+
+class ReplayRouteContractTests(ReplayHTTPMixin, unittest.TestCase):
+    def setUp(self):
+        self.fixture = Issue4ArchiveFixture(self)
+
+    def test_readonly_map_timeline_person_and_write_refusal(self):
+        before = hashlib.sha256(self.fixture.db.read_bytes()).hexdigest()
+        self.start_server(self.fixture)
+        status, meta, _ = self.request('/api/meta')
+        self.assertEqual(status, 200)
+        self.assertTrue(meta['read_only'])
+        self.assertEqual(meta['archive_schema'], 'replay-archive-v1')
+        status, latest, _ = self.request('/api/state')
+        self.assertEqual(status, 200)
+        self.assertEqual(latest['revision'], 2)
+        self.assertEqual(latest['places'][0]['id'], 'place-1')
+        self.assertEqual(latest['events'][0]['kind'], 'card_edited')
+        self.assertTrue(latest['runtime']['read_only'])
+        status, historical, _ = self.request('/api/state?seq=1')
+        self.assertEqual(status, 200)
+        self.assertEqual(historical['revision'], 1)
+        self.assertEqual(historical['persons'][0]['card']['values'], '旧值')
+        status, person, _ = self.request('/api/person?id=person-1&seq=1')
+        self.assertEqual(status, 200)
+        self.assertEqual(person['person']['id'], 'person-1')
+        self.assertEqual(person['person']['card']['values'], '旧值')
+        status, html, _ = self.request('/')
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="map"', html)
+        self.assertIn(b'id="replay"', html)
+        status, rejected, _ = self.request(
+            '/api/card', 'POST', body=b'{}', headers={'Content-Type': 'application/json'})
+        self.assertEqual(status, 405)
+        self.assertEqual(rejected['error']['code'], 'READ_ONLY')
+        self.assertEqual(hashlib.sha256(self.fixture.db.read_bytes()).hexdigest(), before)
+
+    def test_external_archive_change_is_rejected_without_serving_new_state(self):
+        self.start_server(self.fixture)
+        self.fixture.db.write_bytes(self.fixture.db.read_bytes() + b'changed')
+        status, body, _ = self.request('/api/state')
+        self.assertEqual(status, 409)
+        self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
+
+
+class ReplayAdmissionContractTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Issue4ArchiveFixture(self)
+
+    def test_invalid_and_incompatible_archives_refuse_before_service(self):
+        from app.replay import make_replay_server
+        original = json.loads(self.fixture.manifest.read_text(encoding='utf-8'))
+        broken = dict(original)
+        broken['files'] = dict(original['files'], **{'app.js': '0' * 64})
+        self.fixture.manifest.write_text(json.dumps(broken), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'SOURCE_MISMATCH'):
+            make_replay_server(**self.fixture.kwargs())
+        self.fixture.manifest.write_text(json.dumps(original), encoding='utf-8')
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            db.execute('DROP TABLE snapshots')
+            db.commit()
+        self.fixture._write_manifest()
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_literal_module_dispatch_help_and_valid_startup_shutdown(self):
+        command = [sys.executable, '-B', '-m', 'app.replay',
+                   '--source-manifest', str(self.fixture.manifest),
+                   '--data-dir', str(self.fixture.data),
+                   '--web-root', str(ROOT / 'app/web'),
+                   '--nonce', 'issue4-cli', '--port', '0', '--run-for', '0.15']
+        env = dict(os.environ, TMPDIR=str(SCRATCH), PYTHONDONTWRITEBYTECODE='1')
+        before = hashlib.sha256(self.fixture.db.read_bytes()).hexdigest()
+        completed = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
+                                   text=True, timeout=10)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        ready = json.loads(next(line for line in completed.stdout.splitlines() if line.strip()))
+        self.assertEqual(ready['event'], 'REPLAY_READY')
+        self.assertTrue(ready['ready'])
+        self.assertGreater(ready['port'], 0)
+        self.assertEqual(hashlib.sha256(self.fixture.db.read_bytes()).hexdigest(), before)
+        help_result = subprocess.run([sys.executable, '-B', '-m', 'app.replay', '--help'],
+                                     cwd=ROOT, env=env, capture_output=True, text=True,
+                                     timeout=10)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        for flag in ('--source-manifest', '--data-dir', '--web-root', '--nonce', '--port'):
+            self.assertIn(flag, help_result.stdout)
+
+
+class ForwardCardAndSupervisorContractTests(unittest.TestCase):
+    def test_card_revision_guard_is_forward_only_and_deterministic(self):
+        from app.world import WorldError, WorldStore
+        state = {'revision': 1, 'time': 0, 'persons': [{
+            'id': 'person-1', 'card': {'values': 'v', 'interests': 'i',
+                                      'risk': 'r', 'mission': 'm'},
+        }], 'events': []}
+        world = WorldStore(SCRATCH / 'issue4-card-contract.sqlite')
+        with patch.object(WorldStore, '_mutate',
+                          side_effect=lambda operation, **_kwargs: operation(state, None)):
+            world.edit_card('person-1', {'mission': '只影响今后的行为'}, expected_revision=1)
+        self.assertEqual(state['revision'], 1)
+        self.assertEqual(state['persons'][0]['card']['mission'], '只影响今后的行为')
+        state['revision'] = 2
+        with patch.object(WorldStore, '_mutate',
+                          side_effect=lambda operation, **_kwargs: operation(state, None)):
+            with self.assertRaises(WorldError) as error:
+                world.edit_card('person-1', {'mission': '过期写入'}, expected_revision=1)
+        self.assertEqual(error.exception.code, 'STALE_CARD')
+
+    def test_successor_supervisor_is_root_only_and_validates_result_shape(self):
+        from app.server import SuccessorSupervisor
+        from app.world import WorldError
+        calls = []
+
+        class Actors:
+            def resolve_lifecycle_jobs(self, root):
+                calls.append(root)
+                return []
+
+        supervisor = SuccessorSupervisor(object(), Actors())
+        self.assertEqual(supervisor.drain('root-entry'), [])
+        self.assertEqual(calls, ['root-entry'])
+
+        class BrokenActors:
+            def resolve_lifecycle_jobs(self, _root):
+                return {}
+
+        with self.assertRaises(WorldError) as error:
+            SuccessorSupervisor(object(), BrokenActors()).drain('root-entry')
+        self.assertEqual(error.exception.code, 'SUCCESSOR_SUPERVISOR_INVALID')
+
+    def test_source_boundary_labels_real_browser_gate_unverified(self):
+        source = (ROOT / 'app/web/app.js').read_text(encoding='utf-8')
+        html = (ROOT / 'app/web/index.html').read_text(encoding='utf-8')
+        self.assertIn('/api/state', source)
+        self.assertIn('/api/person?id=', source)
+        self.assertIn('base_revision:snapshot.revision', source)
+        self.assertIn('真实浏览器产品验收尚未接入', html)
+        self.assertNotIn('innerHTML', source)
+
+
+if __name__ == '__main__':
+    unittest.main()

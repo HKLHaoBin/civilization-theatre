@@ -1,0 +1,267 @@
+"""Immutable, read-only replay archive admission.
+
+The archive is an attested world snapshot plus the exact browser assets needed
+for replay. Admission never initializes a world, creates a table, or opens a
+write connection. The replay server keeps the admitted world file fingerprint
+and refuses to serve after an external change.
+"""
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+from contextlib import closing
+import uuid
+
+
+ARCHIVE_SCHEMA = 'replay-archive-v1'
+ASSET_NAMES = frozenset(('world.sqlite', 'index.html', 'app.js', 'app.css'))
+_REQUIRED_TABLES = frozenset(('snapshots', 'intents'))
+_REQUIRED_STATE_KEYS = frozenset({
+    'world_id', 'revision', 'time', 'horizon', 'status', 'mode',
+    'countries', 'places', 'persons', 'events', 'queue', 'in_transit',
+    'ledger', 'pathology', '_observations', '_messages',
+})
+_CARD_KEYS = frozenset(('values', 'interests', 'risk', 'mission'))
+
+
+class ReplayArchiveError(ValueError):
+    """Stable admission/read error surfaced by the replay boundary."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+def _strict_json(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError('DUPLICATE_JSON_KEY')
+            result[key] = value
+        return result
+
+    def constant(_value):
+        raise ValueError('NON_FINITE_JSON')
+
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                return digest.hexdigest()
+            digest.update(chunk)
+
+
+def _canonical_world_id(value):
+    if type(value) is not str:
+        raise ReplayArchiveError('INVALID_WORLD_ID')
+    try:
+        parsed = uuid.UUID(value)
+    except (ValueError, AttributeError, TypeError):
+        raise ReplayArchiveError('INVALID_WORLD_ID') from None
+    if str(parsed) != value:
+        raise ReplayArchiveError('INVALID_WORLD_ID')
+    return value
+
+
+def _safe_file(path, code):
+    try:
+        candidate = Path(path)
+        if candidate.is_symlink():
+            raise ReplayArchiveError(code)
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise ReplayArchiveError(code) from None
+    except ReplayArchiveError:
+        raise
+    if resolved.is_symlink() or not resolved.is_file():
+        raise ReplayArchiveError(code)
+    return resolved
+
+
+def _safe_directory(path, code):
+    try:
+        candidate = Path(path)
+        if candidate.is_symlink():
+            raise ReplayArchiveError(code)
+        resolved = candidate.resolve(strict=True)
+    except ReplayArchiveError:
+        raise
+    except (OSError, RuntimeError):
+        raise ReplayArchiveError(code) from None
+    if not resolved.is_dir() or resolved.is_symlink():
+        raise ReplayArchiveError(code)
+    return resolved
+
+
+def _validate_card(person):
+    card = person.get('card')
+    if type(card) is not dict or set(card) != _CARD_KEYS:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(type(value) is not str for value in card.values()):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
+def _validate_state(state, sequence, world_id):
+    if type(state) is not dict or not _REQUIRED_STATE_KEYS <= set(state):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if state.get('world_id') != world_id or type(state.get('revision')) is not int:
+        raise ReplayArchiveError('WORLD_MISMATCH')
+    if state['revision'] != sequence or state['revision'] < 1:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if (type(state['time']) is not int or state['time'] < 0
+            or type(state['horizon']) is not int or state['horizon'] < 0
+            or type(state['status']) is not str or type(state['mode']) is not str):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for key in ('countries', 'places', 'persons', 'events', 'queue', 'in_transit'):
+        if type(state[key]) is not list:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for key in ('ledger', 'pathology', '_observations', '_messages'):
+        if type(state[key]) is not dict:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    person_ids = set()
+    for person in state['persons']:
+        if (type(person) is not dict or type(person.get('id')) is not str
+                or not person['id'] or person['id'] in person_ids):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        person_ids.add(person['id'])
+        _validate_card(person)
+    if set(state['_observations']) != person_ids or set(state['_messages']) != person_ids:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(type(value) is not list for value in state['_observations'].values()):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(type(value) is not list for value in state['_messages'].values()):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    place_ids = set()
+    for place in state['places']:
+        if type(place) is not dict or type(place.get('id')) is not str or not place['id']:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        if place['id'] in place_ids:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        place_ids.add(place['id'])
+
+
+def _validate_legacy_state(state, sequence, world_id):
+    """Keep the original four-file manifest compatible with old fixtures."""
+    if (type(state) is not dict or state.get('world_id') != world_id
+            or type(state.get('revision')) is not int
+            or state['revision'] != sequence or state['revision'] < 1):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
+def _validate_database(path, world_id, *, strict):
+    uri = path.as_uri() + '?mode=ro'
+    try:
+        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+            tables = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if not _REQUIRED_TABLES <= tables:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            rows = db.execute(
+                'SELECT seq,state FROM snapshots ORDER BY seq').fetchall()
+            if not rows:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            expected = 1
+            for sequence, raw in rows:
+                if type(sequence) is not int or sequence != expected or type(raw) is not str:
+                    raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+                try:
+                    state = _strict_json(raw)
+                except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+                    raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+                if strict:
+                    _validate_state(state, sequence, world_id)
+                else:
+                    _validate_legacy_state(state, sequence, world_id)
+                expected += 1
+            # A SELECT-only schema check catches an archive copied from an
+            # incompatible world without issuing PRAGMA/DDL side effects.
+            columns = {row[1] for row in db.execute('SELECT * FROM pragma_table_info(?)', ('snapshots',))}
+            if columns and not {'seq', 'state'} <= columns:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    except ReplayArchiveError:
+        raise
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+
+
+@dataclass(frozen=True)
+class ReplayArchive:
+    manifest_path: Path
+    data_dir: Path
+    web_root: Path
+    world_path: Path
+    world_id: str
+    schema: str
+    web_blobs: dict
+    world_sha256: str
+
+    @classmethod
+    def open(cls, source_manifest, data_dir, web_root):
+        manifest_path = _safe_file(source_manifest, 'INVALID_REPLAY_INPUT')
+        if manifest_path.stat().st_size > 16384:
+            raise ReplayArchiveError('INVALID_MANIFEST')
+        data = _safe_directory(data_dir, 'INVALID_INPUT')
+        web = _safe_directory(web_root, 'INVALID_INPUT')
+        try:
+            manifest = _strict_json(manifest_path.read_text(encoding='utf-8'))
+        except (OSError, UnicodeError, TypeError, ValueError, RecursionError, OverflowError):
+            raise ReplayArchiveError('INVALID_MANIFEST') from None
+        if type(manifest) is not dict:
+            raise ReplayArchiveError('INVALID_MANIFEST')
+        schema = manifest.get('schema')
+        legacy_manifest = schema is None
+        if schema is None:
+            if set(manifest) != {'world_id', 'files'}:
+                raise ReplayArchiveError('INVALID_MANIFEST')
+            schema = ARCHIVE_SCHEMA
+        elif set(manifest) != {'schema', 'world_id', 'files'} or schema != ARCHIVE_SCHEMA:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        world_id = _canonical_world_id(manifest.get('world_id'))
+        files = manifest.get('files')
+        if type(files) is not dict or set(files) != ASSET_NAMES:
+            raise ReplayArchiveError('INVALID_MANIFEST')
+        blobs = {}
+        for name, expected in files.items():
+            if (type(expected) is not str
+                    or re.fullmatch(r'[0-9a-f]{64}', expected) is None):
+                raise ReplayArchiveError('INVALID_DIGEST')
+            root = data if name == 'world.sqlite' else web
+            file = _safe_file(root / name, 'INVALID_FILE')
+            try:
+                raw = file.read_bytes()
+            except OSError:
+                raise ReplayArchiveError('INVALID_FILE') from None
+            if hashlib.sha256(raw).hexdigest() != expected:
+                raise ReplayArchiveError('SOURCE_MISMATCH')
+            if name != 'world.sqlite':
+                blobs[name] = raw
+        world_path = data / 'world.sqlite'
+        for suffix in ('-wal', '-shm', '-journal'):
+            sidecar = Path(str(world_path) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise ReplayArchiveError('UNSAFE_SIDECAR')
+        _validate_database(world_path, world_id, strict=not legacy_manifest)
+        try:
+            world_sha256 = _sha256_file(world_path)
+        except OSError:
+            raise ReplayArchiveError('INVALID_FILE') from None
+        return cls(manifest_path, data, web, world_path, world_id,
+                   schema, blobs, world_sha256)
+
+    def assert_unchanged(self):
+        if self.world_path.is_symlink() or not self.world_path.is_file():
+            raise ReplayArchiveError('ARCHIVE_CHANGED')
+        try:
+            current = _sha256_file(self.world_path)
+        except OSError:
+            raise ReplayArchiveError('ARCHIVE_CHANGED') from None
+        if current != self.world_sha256:
+            raise ReplayArchiveError('ARCHIVE_CHANGED')
