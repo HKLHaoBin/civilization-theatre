@@ -1,3 +1,264 @@
+# Issue #4 constrained fix/re-review R15
+
+- Stage: `i4-fix-r15-20261202`; child session: `local-d27e8759643d906fe02ce2dc14f238b8391bb0fc5f1318565ed5d27c48742f56`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `2babc26f152aaae43c00ca873e64dd29b48ae7fc`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` remains the requested base and is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the canonical writer/archive place-reference contract in `app/replay_archive.py`: writer archives with `world_constants.geography` now admit neighbor `to` IDs from the immutable writer geography registry even when those IDs are outside the projected `state['places']`; the registry digest, shape, local-place subset, and all neighbor targets remain validated, while archives without that registry retain the prior local-ID safety rule.
+- Added `ReplayAdmissionContractTests.test_default_writer_archive_with_canonical_neighbor_refs_replays`, which calls the real default `WorldStore.initialize()`, copies its writer-produced `world.sqlite` into a manifest archive, admits it through `make_replay_server`, and reads the replay snapshot. The entry-candidate control reproduction failed normal writer archive admission with `INCOMPATIBLE_ARCHIVE` before this fix.
+- Focused post-fix regression: 2 tests passed, including the writer archive replay and strict/legacy unknown-neighbor/edge rejection. `app.tests.test_issue4_replay_contract` passed 42 tests. `app.tests.test_server app.tests.test_web_assets` passed 12 tests. The frontend card-validation regression passed 3 checks.
+- Permitted static checks passed: `py_compile` for replay/archive/replay/server/world/adjudicator and the Issue #4 contract test, Node syntax checks for `app/web/app.js` and `app/web/settings.js`, and `git diff --check`.
+- Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched. Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Source/tests/receipt delivery commit: `790437fa017e88e521829184bbc34420a146209f`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt entry for R15.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact remote head `790437fa017e88e521829184bbc34420a146209f`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7327212276`; the exact R15 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `790437fa017e88e521829184bbc34420a146209f`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R14
+
+- Stage: `i4-fix-r14-20261202`; child session: `local-4e22ba41526dd2f95641f268118db04315ddd17530d1842492f50832a8c5cddc`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `96bee05807ae1f148387c2806f0628961bca6f3c`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` remains the requested base and is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied economy history/schema/number-boundary gaps in `app/replay_archive.py`: economy `units` and per-place `materials` resource-key schemas must remain stable across all admitted snapshots before trace-table validation; material and reserved-input quantities now require the producer's exact non-negative integer range `0..2**63-1`, rejecting finite floats such as `1e308` and oversized integers as stable `INCOMPATIBLE_ARCHIVE` before readiness.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for later resource-key addition/removal with committed trace rows and for huge-float/above-maximum material and reserved-input values across strict and legacy manifests.
+- Entry control run reproduced the supplied gaps: the two new methods exited 1 with 12 expected assertion failures before the source fix; the post-fix focused run passed both methods and all 12 subtests.
+- Permitted checks after the fix: `app.tests.test_issue4_replay_contract` passed 41 tests; `app.tests.test_server app.tests.test_web_assets` passed 12 tests; the frontend card-validation regression passed 3 checks; `py_compile` for the replay/archive/server/world/adjudicator/source-test files, Node syntax checks for `app/web/app.js` and `app/web/settings.js`, and `git diff --check` exited 0.
+- The candidate source/test diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
+- Source/tests/receipt delivery commit: `98cd20697012c18a505f37f196ec3df2b58d174a`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R14 source stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `98cd20697012c18a505f37f196ec3df2b58d174a`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7325751528`; the exact R14 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `98cd20697012c18a505f37f196ec3df2b58d174a`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head will be verified before the completion relay; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R13
+
+- Stage: `i4-fix-r13-20261202`; child session: `local-10afc3444c7827fe4bbdefd0256d977b30ec8339ff1be7dc1b6139bb469ae590`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `6d3b74cff3abce39fe04bff9110abede5d64baaa`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied economy schema gap in `app/replay_archive.py`: optional economy state now validates the `units`, `materials`, and `tasks` collections plus every field consumed by committed `Adjudicator.trace` timeline rendering before strict or legacy archive readiness. Malformed economy data now refuses with stable `INCOMPATIBLE_ARCHIVE` rather than reaching `/api/state` rendering.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for malformed units, materials, and tasks with committed trace tables across strict and legacy manifests.
+- Entry control run reproduced the supplied gap: the six strict/legacy malformed-economy cases admitted the archive before the fix; the focused test exited 1 with six expected assertion failures.
+- Permitted checks after the fix: the focused economy regression passed 1 method with 6 subtests; `app.tests.test_issue4_replay_contract` passed 39 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- The candidate diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R13 source stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7324483181`; the exact R13 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit, exact remote head, and final PR readback will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R12
+
+- Stage: `i4-fix-r12-20261202`; child session: `local-83b0b37543a62e02935e258cb279d855c6ee427d428541c11be9c582cecbc6d9`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `bdb0123c59c021811ea199b60c64795e9ad8a766`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive-admission gaps in `app/replay_archive.py`: arbitrary-size JSON integers now fail finite-number validation as stable `INCOMPATIBLE_ARCHIVE` instead of leaking `OverflowError`; every edge endpoint and string/object neighbor reference must belong to the admitted place-ID set before readiness.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for strict and legacy arbitrary-size population values plus unknown neighbor and edge endpoints in both supported topology shapes.
+- Entry control run reproduced the two supplied gaps: `10**1000` leaked `OverflowError`, and unknown neighbor/edge place IDs were admitted.
+- Preserved all previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the two focused regression methods passed; `app.tests.test_issue4_replay_contract` passed 38 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `727a66eedbc3445c97c6eeca50786865a0caf14b`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R12 stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `727a66eedbc3445c97c6eeca50786865a0caf14b`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7323077048`; the exact R12 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `727a66eedbc3445c97c6eeca50786865a0caf14b`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit, exact remote head, and final PR readback will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R11
+
+- Stage: `i4-fix-r11-20261202`; child session: `local-cb5f5ced1506bfbfe80d7bcd0c9ad66726c64538047de50cfcf2342feeb20224`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `204c26a067b3703217bc8eaf622afee96b0054ad`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied producer/receipt history gaps in `app/replay_archive.py`: every visible decision now requires `base_revision <= visible_from`, including decisions with no commit row, so an impossible future-base decision is refused before replay readiness and cannot reach `/api/state`; committed trace receipts now require exact producer terminal status `committed` in addition to the existing identity and effect-shape checks.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for an uncommitted future-base decision and missing, bogus, or non-terminal committed receipt statuses. Existing valid committed trace coverage remains readable.
+- Preserved all previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the two new focused regressions passed; `app.tests.test_issue4_replay_contract` passed 36 tests; `app.tests.test_server app.tests.test_web_assets` passed 12 tests; the frontend card-validation regression passed 3 checks; `py_compile` for the replay/server/world/source-test files exited 0; Node syntax checks for `app/web/app.js` and `app/web/settings.js` exited 0; `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `e9978c71efed262507d21fdae43ac7c6bacf97f9`.
+- The final receipt follow-up is documentation-only after this verified source/tests push. Its final remote head and PR update/readback will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R10
+
+- Stage: `i4-fix-r10-20261202`; child session: `local-f13132c3e90e1f99048ff7664cb37f9322f981aad9db424edcc606b1a5fed93d`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `bddb5466539aee00c3ddb089b3f259ea6699e668`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied crisis inverse/status gaps in `app/replay_archive.py`: private rows whose identity matches a crisis message are validated even without `crisis_message_id`, so scheduled/sent crisis rows cannot be admitted as delivered; response records are joined to their message, responded messages require the matching non-null response, and non-responded messages cannot reference responses.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for untagged scheduled/sent private rows, missing and mislinked responded responses, and delivered messages referencing a response. Existing valid delivered inverse coverage remains readable.
+- Preserved all prior replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the focused crisis admission test passed 1/1; `app.tests.test_issue4_replay_contract` passed 35 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `269bc28f130835df0ac3b7e7d5ac22f94eb90ca6`; it contains only the three intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `269bc28f130835df0ac3b7e7d5ac22f94eb90ca6`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `269bc28f130835df0ac3b7e7d5ac22f94eb90ca6`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7320817407`; the exact delivery body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit, exact remote head, and final PR readback will be verified before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R9
+
+- Stage: `i4-fix-r9-20261202`; child session: `local-69744bfc62548affe21fd971c48b8fa8e0af6853477084ea968dc8aaa3fd2090`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `7c4fe21edc5f4ffa685aea6f78af9b1d55c2d66e`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive-history consistency gaps: committed producer decisions now require exact `base_revision + 1 == commit visible_from`, rejecting stale, future, and unrelated later commit anchors; crisis ledger/private-message joins now enforce one inverse row, delivery-permitted statuses, required delivered/responded rows, and no scheduled/sent delivery rendering before readiness.
+- Preserved all prior replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for future and stale producer bases, unrelated later commit visibility, missing delivered/responded crisis private rows, and scheduled/sent crisis rows incorrectly rendered as delivered; a valid delivered inverse remains readable.
+- Permitted checks: `app.tests.test_issue4_replay_contract` passed 35 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `d12de2839139fc39ae466bdf9e9d99bca026f849`; it contains only the three intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `d12de2839139fc39ae466bdf9e9d99bca026f849`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `d12de2839139fc39ae466bdf9e9d99bca026f849`.
+- This receipt-only follow-up is documentation-only after the verified source push; its final remote head and final PR readback will be verified after the follow-up push. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R8
+
+- Stage: `i4-fix-r8-20261201`; child session: `local-322fe1ced42ed3706e6e9618ff75a86e7006c76ed342bccba6ff36b7802dbe7c`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `5e89a82f2c3c37badd4ba982ad425afc58f67095`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R8 archive history/state-integrity gaps: due-bearing committed trace effects now require a validated queue in every replay snapshot, producer timelines enforce proposal/decision/commit visibility order and latest decision versions, place IDs and route references remain stable across snapshots, optional crisis ledgers and crisis-tagged private messages are validated before readiness, and military config/state mirrors remain frozen to genesis.
+- Preserved previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for legacy due-bearing traces without queues, impossible trace visibility/version histories, replaced place IDs, late military activation, malformed crisis messages, and invalid crisis private-message references.
+- Permitted checks: all 34 Issue #4 contract methods passed across the route, admission, and forward-card/supervisor selectors; the combined admission rerun hit an environment timeout after 19 completed, then the remaining selectors passed individually. `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `149b5d6d0d332090f196bd5af3ec049a6476103a`; it contains only the three intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `149b5d6d0d332090f196bd5af3ec049a6476103a`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `149b5d6d0d332090f196bd5af3ec049a6476103a`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7317660106`; the exact delivery body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source push and PR update.
+- Final receipt follow-up remains documentation-only; the exact final remote head and PR state are bound in `.worker-stage-i4-fix-r8.json` after the final push/readback.
+- Completion relay `.worker-stage-i4-fix-r8.json` is written only after the verified final remote-head/PR readback; review remains `not-started` and no merge was performed.
+
+# Issue #4 constrained fix/re-review R7
+
+- Stage: `i4-fix-r7-20261201`; child session: `local-c72b5cb644326b0b4848bd273975b478c6708b9bc72ede7ea4f72235f29780c8`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `5f9beb066dea39e4052981e2eb6f14c6e388ac53`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R7 archive integrity/semantic gaps: committed trace receipts now require the exact trace identity fields and non-empty `effect.effects`; every persisted queue node has the common trace-consumable identity shape; durable DM proposal/decision/timeline rows must be mutually connected; trace decisions match `Adjudicator.record` cardinalities, exact top-level fields, and item types; and `_config.military` must exactly mirror `state.military.version` and `state.military.rules`.
+- Preserved previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for missing receipt effect/identity, null and malformed queue entries, disconnected DM intents/timeline rows, decision cardinality/item-shape violations, and contradictory military mirrors.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 29 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend card-validation regression exit 0; 3 checks passed. `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery commit, push, PR update, and exact remote readback are recorded below after delivery; review remains `not-started`.
+- Source/tests/docs delivery commit: `fcc556719d5cdf502c5064e92168b74cc16d9395`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R7 stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `fcc556719d5cdf502c5064e92168b74cc16d9395`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `fcc556719d5cdf502c5064e92168b74cc16d9395`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7313953372`; the exact comment body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source push and PR update. Its final receipt commit and exact remote head will be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R6
+
+
+- Stage: `i4-fix-r6-20261201`; child session: `local-2651621ebc35175b7f75a4d45946a6bfae028112684e1066c33fc5bea8d44be4`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `41fc786b8cbac6fa91a6a006dfbdb00f0b31e5b1`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R6 findings: replay admission now checks route-required `status`/`_config`, validates supplied lifecycle and military observation structures, and validates optional dm_proposals/dm_decisions/dm_timeline schemas, joined rows, decision JSON, and receipt shapes before readiness. Legacy archives use the same required route fields.
+- Added focused redacted regressions for missing DM columns/rows, missing `_config`, malformed military state, legacy missing `status`, and a valid trace-table route. Frontend coverage now proves blank and overlong card validation keeps the editor healthy without a POST, while a genuine request failure still uses the generic unhealthy path.
+- Preserved post-read digest fencing, WAL/SHM/journal immutability, manifest attestation, strict archive refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 24 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend card-validation regression exit 0; 3 checks passed. Node syntax, `py_compile`, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/web/app.js`, `app/tests/test_issue4_replay_contract.py`, `app/tests/test_issue4_frontend.mjs`, and this receipt. Source delivery and PR readback are recorded below after push; review remains `not-started`.
+- Source/tests/receipt delivery commit: `b3354f1e006341a29c4dc532a5eb562b2f02f37c`; it contains only the five intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `b3354f1e006341a29c4dc532a5eb562b2f02f37c`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `b3354f1e006341a29c4dc532a5eb562b2f02f37c`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7312141995`; the exact body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source push and PR update. Its final receipt commit and exact remote head will be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R5
+
+- Stage: `i4-fix-r5-20261201`; child session: `local-cb66e706c6252a3ec6e5ff3825fd59b55b88db403d63e15043dfc38f0f6f20ea`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `90cb9128a8ced7ec0df0d6b8ff71471194cc39c0`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree, all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied readiness/schema gaps: schema-less legacy archives now share route-required validation, including `time`, public route collections, and deep event/edge structures; strict archives reuse the same route validation. Malformed `events`/`edges` entries are refused before replay readiness.
+- Added focused redacted regressions for legacy missing `time`, strict/legacy `events:[null]` and incomplete event entries, and strict/legacy `edges:[null]` and incomplete edge entries.
+- Preserved post-read digest fencing, WAL/SHM immutability, manifest attestation, strict archive refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 20 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend blank-card regression passed 1/1. Node syntax checks, `py_compile`, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests delivery commit: `9f4290aed4aba5b7e613e8095d1c67f4123097a3`; it contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` for this R5 source stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `9f4290aed4aba5b7e613e8095d1c67f4123097a3`.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `9f4290aed4aba5b7e613e8095d1c67f4123097a3`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7309824134`; the exact comment body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R4
+
+- Stage: `i4-fix-r4-20261201`; child session: `local-3deb747e5acfb482f573eb5740e67e468ccb5839ac676cce4ffcd889fe740757`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `979d5b02e2ea5e657f09ad106bafd0379f674a1a`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied replay integrity/deep-schema findings: replay snapshot/observation reads now revalidate the attested world.sqlite/WAL/SHM state after WorldStore reads and immediately before success responses; private message/observation entries now require their frontend/replay fields and valid types; public countries, places, neighbor structures, and person-linked locations are validated before strict or legacy readiness.
+- Added focused redacted regressions for post-read archive changes on `/api/state` and `/api/person`, empty/incomplete private entries in strict and legacy archives, and incomplete person-linked public place data.
+- Preserved CLI/archive/server/frontend/1488 supervisor contracts, WAL/SHM/journal immutability, manifest digest attestation, no model/provider calls, no world writes, forward-only card CAS, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 18 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend blank-card regression passed 1/1. Node syntax checks, `py_compile`, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests/receipt delivery commit: `3c1e53c7704b962fd5627c325279512ef6f52fdc`; `git push origin issue/i4-r1` exited 0 and `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `3c1e53c7704b962fd5627c325279512ef6f52fdc`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7308681584`; the exact comment body and URL were read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R3
+
+- Stage: `i4-fix-r3-20261201`; child session: `local-4fcbda38b39c091ca69239788139c2c0ab94112ae2f210b9898dd9407aa2628f`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `e58958e571b57953c82be310f124a5287adab589`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive schema/deep-structure gaps: strict and legacy admission now require every `WorldStore.observe()` person field (`id`, `name`, `country_id`, `office`, `location`, and `card`) plus exact per-person `_messages`/`_observations` maps; every private entry must be a JSON object before readiness, so replay `.items()`/`.get()` consumers cannot receive malformed list entries.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for missing person fields, missing private maps, and malformed private entries across strict and legacy manifests.
+- Preserved manifest digest attestation, WAL/SHM/journal immutability, strict refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: Issue #4 contract 14/14, server contract 10/10, web assets 2/2, frontend blank-card regression 1/1; `py_compile`, Node syntax checks, and `git diff --check` all exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests/receipt delivery commit: `2f87824680535669c39493dd9ddb2da294644357`; `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head after push.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `2f87824680535669c39493dd9ddb2da294644357`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7306956928`; the exact body was read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R2
+
+- Stage: `i4-fix-r2-20261201`; child session: `local-c17ec375df69aaaf0b3cd84e470da4157cb2f2368a7473a43a497d0187be530d`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `f3a42d50590597d7cea438307fa1cd08db38fdb6`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing clean linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the two supplied archive-admission findings: final `world.sqlite` bytes must still match the manifest-attested digest after database validation, and legacy four-file manifests now validate every person field consumed by `WorldStore.observe()` (`name`, `country_id`, `office`, and `location`) before readiness.
+- Added focused fake/redacted regressions in `app/tests/test_issue4_replay_contract.py` for post-validation world-byte mutation and missing legacy person fields. `assert_unchanged()` retains the manifest-attested digest rather than an unverified post-read digest.
+- Preserved WAL/SHM/journal fencing, strict refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: Issue #4 contract 12/12, server contract 10/10, web assets 2/2, frontend blank-card regression 1/1; `py_compile`, Node syntax checks, and `git diff --check` all exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests/receipt delivery commit: `be336e611dc75b0aea7d0c9f015b970bd2cfa348`; `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head after push.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `be336e611dc75b0aea7d0c9f015b970bd2cfa348`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7305623738`; the exact body was read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 constrained fix/re-review R1
+
+- Stage: `i4-fix-r1-20261201`; child session: `local-b979f902e312531620f8c4c563a9c4031a8371fadc951a20ba69b706393a3686`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `80131d99837ad815d750551af696f018b6141027`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the clean linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and implementation relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the four supplied review findings: WAL/SHM/journal archive fencing with immutable WAL reads, strict person-field admission before replay startup, mandatory public forward-only card CAS, and visible frontend blank-card validation without an unhandled async rejection.
+- Replay CLI argv/module dispatch, readiness/refusal, map/timeline/person routes, no-write replay boundary, 1488 successor supervisor, merged I2/I5/I6/I7 contracts, G1033/old fixtures, and forward-only card semantics remain in scope and were not intentionally redesigned.
+- Added focused fake/redacted regressions in `app/tests/test_issue4_replay_contract.py` and `app/tests/test_issue4_frontend.mjs`; the existing server contract double now supplies the required public card base revision.
+- Current local checks: Issue #4 contract 10/10, server contract 10/10, web assets 2/2, and frontend blank-card fake-DOM regression 1/1. `py_compile`, Node syntax checks, and `git diff --check` exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests/receipt delivery commit: `1b2f92dac0a89c436d1f43c5a8c81187f61b0983`; `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head after push.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `1b2f92dac0a89c436d1f43c5a8c81187f61b0983`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7304321009`; the exact body was read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
+
+# Issue #4 implementation R1
+
+- Stage: `i4-implementation-r1-20261201`; child session: `local-8008e693549b50ef07b512210c6dd36fab9fea7f290846fea44a0ecda7430b67`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`.
+- Exact entry base/head: `93806f7a2065abe283f9e26de663b97129e48b3e`; `origin/main` matched this SHA before editing.
+- The dirty comparison-only worktree `D:/Dev/src/civilization-theatre-workers/i4` was not read for implementation evidence and was not modified.
+- Scope implemented: strict replay archive admission and change detection, literal `python -m app.replay` readiness/bounded shutdown/refusal, read-only map/timeline/person routes, source-pinned browser assets, stale-card revision fencing, deterministic forward-only card validation, and a root-only successor supervisor wrapper around the existing 1488 lifecycle drain.
+- Frozen G1033/old fixture source files were not changed.
+- Added fake/contract coverage in `app/tests/test_issue4_replay_contract.py`; it uses temporary SQLite fixtures, local HTTP requests, source/DOM assertions, and no browser, model, provider, credential, device, or paid service.
+- Source implementation commit: `67fecbca030100ea37dd61a5580d05bbcca97761`.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0, 7/7; isolated `app.tests.test_server` exit 0, 10/10; `app.tests.test_web_assets` exit 0, 2/2; and the existing forward-card test exit 0, 1/1.
+- A combined rerun once hit the pre-existing storage-budget/socket contention (`EXECUTION_STORAGE_BUSY` plus one HTTP timeout); the same three focused groups passed when rerun independently. This was not treated as product evidence or fixed in Issue #4.
+- `python3 -m py_compile app/replay_archive.py app/replay.py app/server.py app/world.py app/tests/test_issue4_replay_contract.py`, `node --check app/web/app.js`, `node --check app/web/settings.js`, and `git diff --check` exited 0.
+- A broader pre-existing actor activation regression attempt was not accepted as Issue #4 evidence: it stopped at `EXECUTION_STORAGE_BUSY` during `open_or_recover_window` before the target assertion. No source change was made for that unrelated storage-budget failure.
+- The frozen `app.tests.test_readonly_replay` evidence fixture is absent from this clean checkout (`evidence/p11-readonly-replay-v1`); that old fixture suite was not altered or claimed as passed.
+- Real browser navigation/request/DOM witness and product acceptance were not authorized and remain explicitly unverified. Live model/provider, credential, device, release, and CI acceptance were not run.
+- Source/tests/docs delivery push readback: `git ls-remote origin refs/heads/issue/i4-r1` returned `f2a1f9fe24b7b6eeea0df223d8a9843df87008ee`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, base `main` at `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` at `f2a1f9fe24b7b6eeea0df223d8a9843df87008ee`, state `OPEN`, closing reference `#4`.
+- Review remains `not-started`; no self-review, independent review, merge, CI, release, device, live provider, account, billing, or real browser/product acceptance was performed.
 
 
 # Issue #7 worker receipt

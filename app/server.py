@@ -15,6 +15,30 @@ class RequestError(Exception):
         super().__init__(message)
         self.status,self.code,self.message=status,code,message
 
+
+class SuccessorSupervisor:
+    """Own the root-only 1488 successor drain; never expose it over HTTP."""
+    def __init__(self, world, actors):
+        self.world = world
+        self.actors = actors
+
+    def attach(self, actors):
+        self.actors = actors
+
+    def drain(self, captured_root):
+        actors = self.actors
+        resolve = getattr(actors, 'resolve_lifecycle_jobs', None)
+        if not callable(resolve):
+            return []
+        result = resolve(captured_root)
+        if result is None:
+            return []
+        if type(result) is not list:
+            from .world import WorldError
+            raise WorldError('SUCCESSOR_SUPERVISOR_INVALID', '继任监督器返回格式非法')
+        return result
+
+
 class Coordinator:
     def __init__(self, world, actors, *, execution_policy=None):
         from .actor_execution import authority_backend, ExecutionPolicy
@@ -35,6 +59,7 @@ class Coordinator:
         self.execution_policy = execution_policy or ExecutionPolicy()
         self.cleanup_pending = False
         self._dispatch_local = threading.local()
+        self.successor_supervisor = SuccessorSupervisor(world, actors)
 
     def acquire_owner(self):
         from .coordinator_execution import CoordinatorAttempt
@@ -95,10 +120,18 @@ class Coordinator:
         from .coordinator_maintenance import release_window
         return release_window(self, ref, operation_id=operation_id, repair_evidence=repair_evidence)
 
-    def edit_card(self, person_id, changes):
+    def edit_card(self, person_id, changes, *, expected_revision=None):
+        if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
+            raise RequestError(400, 'INVALID_CARD_VERSION', '人格卡基准版本必须为正整数')
         self.acquire_owner()
         with self._owner_scope():
-            return (self._authority or self.world).edit_card(person_id, changes)
+            if (expected_revision is not None
+                    and self.world.snapshot()['revision'] != expected_revision):
+                raise RequestError(409, 'STALE_CARD', '人物卡基准版本已变化，请重新读取后再提交')
+            target = self._authority or self.world
+            if expected_revision is None:
+                return target.edit_card(person_id, changes)
+            return target.edit_card(person_id, changes, expected_revision=expected_revision)
 
     def snapshot(self,seq=None):
         state=self.world.snapshot(seq)
@@ -341,7 +374,9 @@ class Coordinator:
         # The actual closing Event is captured in this parent entry, not a
         # guessed Host.coordinator attribute or a caller-owned bool closure.
         with self._preparation_scope(captured_root):
-            return self.actors.resolve_lifecycle_jobs(captured_root)
+            if self.successor_supervisor.actors is not self.actors:
+                self.successor_supervisor.attach(self.actors)
+            return self.successor_supervisor.drain(captured_root)
 
     def _run_step(self, continuous):
         captured = self._dispatch_local.owner
@@ -627,13 +662,18 @@ def make_server(world,actors,port=17431, *, coordinator=None):
                     elif body['action']=='resume': self.reply(200,coordinator.resume())
                     else: raise RequestError(409,'NOT_READY','连续运行尚未就绪')
                 elif self.path=='/api/card':
+                    base_revision=body.get('base_revision')
+                    if (set(body) != {'person_id','changes','base_revision'}
+                            or type(base_revision) is not int or base_revision < 1):
+                        raise RequestError(400,'INVALID_CARD_VERSION','人格卡基准版本必须为正整数')
                     changes=body.get('changes')
-                    if (set(body)!={'person_id','changes'} or not isinstance(body['person_id'],str)
+                    if (not isinstance(body['person_id'],str)
                             or not isinstance(changes,dict) or not changes
                             or not set(changes)<={'values','interests','risk','mission'}
                             or any(not isinstance(v,str) or not v.strip() or len(v)>2000 for v in changes.values())):
                         raise RequestError(400,'INVALID_CARD','仅可编辑人格、利益、风险偏好和长期信念')
-                    self.reply(200,coordinator.edit_card(body['person_id'],changes))
+                    self.reply(200,coordinator.edit_card(body['person_id'],changes,
+                        expected_revision=base_revision))
                 else: raise RequestError(404,'NOT_FOUND','接口不存在')
             except Exception as error:
                 self.error_reply(error)

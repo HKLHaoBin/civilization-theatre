@@ -9,14 +9,16 @@ before invocation; never point the replay at the active writer's data directory.
 No actors database, authority, migration or world initialization is needed.
 """
 import json
-import hashlib
 import math
+import signal
+import threading
 import time
 from pathlib import Path
 import re
-import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+
+from .replay_archive import ReplayArchiveError
 
 
 class ReplayHTTPServer(ThreadingHTTPServer):
@@ -37,20 +39,30 @@ class ReadOnlyTrace:
 
 class ReplayReader:
     """Only public observation operations; no actor, scheduler or DM factory."""
-    def __init__(self, world):
+    def __init__(self, world, archive=None):
         self._world = world
+        self._archive = archive
         self._trace = ReadOnlyTrace(world)
 
+    def _assert_archive(self):
+        if self._archive is not None:
+            self._archive.assert_unchanged()
+
     def snapshot(self, seq=None):
+        self._assert_archive()
         state = self._world.snapshot(seq)
         state['causality'] = self._trace.trace(seq=state['revision'])
         state['runtime'] = dict(read_only=True, busy=False, pause_requested=False, error=None)
         if seq is not None:
             state['runtime']['historical'] = True
+        self._assert_archive()
         return state
 
     def observe(self, person_id, seq=None):
-        return self._world.observe(person_id, seq=seq)
+        self._assert_archive()
+        view = self._world.observe(person_id, seq=seq)
+        self._assert_archive()
+        return view
 
 
 
@@ -60,44 +72,21 @@ def _validated_inputs(source_manifest, data_dir, web_root, nonce, port):
         raise ValueError('INVALID_PORT')
     if type(nonce) is not str or re.fullmatch(r'[A-Za-z0-9_-]{1,128}', nonce) is None:
         raise ValueError('INVALID_NONCE')
-    try:
-        data = Path(data_dir).resolve(strict=True)
-        web = Path(web_root).resolve(strict=True)
-        manifest_path = Path(source_manifest).resolve(strict=True)
-        if not data.is_dir() or not web.is_dir() or manifest_path.stat().st_size > 16384:
-            raise ValueError('INVALID_INPUT')
-        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        if type(manifest) is not dict or set(manifest) != {'world_id','files'}:
-            raise ValueError('INVALID_MANIFEST')
-        if str(uuid.UUID(manifest['world_id'])) != manifest['world_id']:
-            raise ValueError('INVALID_WORLD_ID')
-        names = {'world.sqlite','index.html','app.js','app.css'}
-        if type(manifest['files']) is not dict or set(manifest['files']) != names:
-            raise ValueError('INVALID_MANIFEST')
-        blobs = {}
-        for name, expected in manifest['files'].items():
-            if type(expected) is not str or re.fullmatch('[0-9a-f]{64}', expected) is None:
-                raise ValueError('INVALID_DIGEST')
-            path = (data if name == 'world.sqlite' else web) / name
-            if path.is_symlink() or not path.is_file():
-                raise ValueError('INVALID_FILE')
-            blobs[name] = path.read_bytes()
-            if hashlib.sha256(blobs[name]).hexdigest() != expected:
-                raise ValueError('SOURCE_MISMATCH')
-        if any(Path(str(data/'world.sqlite')+suffix).exists() for suffix in ('-wal','-shm','-journal')):
-            raise ValueError('UNSAFE_SIDECAR')
-        return data, manifest, blobs
-    except (OSError, TypeError, KeyError, AttributeError, ValueError):
-        raise ValueError('INVALID_REPLAY_INPUT') from None
+    from .replay_archive import ReplayArchive
+    return ReplayArchive.open(source_manifest, data_dir, web_root)
 
 
 def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
-    data, manifest, blobs = _validated_inputs(source_manifest, data_dir, web_root, nonce, port)
+    archive = _validated_inputs(source_manifest, data_dir, web_root, nonce, port)
     from .world import WorldStore, WorldError
-    world = WorldStore(data/'world.sqlite')
-    if world.snapshot()['world_id'] != manifest['world_id']:
+    world = WorldStore(archive.world_path,
+                       immutable_readonly=archive.immutable_readonly)
+    initial = world.snapshot()
+    archive.assert_unchanged()
+    if not isinstance(initial, dict) or initial.get('world_id') != archive.world_id:
         raise ValueError('WORLD_MISMATCH')
-    reader = ReplayReader(world)
+    reader = ReplayReader(world, archive)
+    blobs = archive.web_blobs
     def sequence(query):
         if 'seq' not in query:
             return None
@@ -129,6 +118,10 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
         def reply(self, status, body):
             self.send_payload(status, json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8'), 'application/json')
 
+        def reply_read(self, status, body):
+            archive.assert_unchanged()
+            self.reply(status, body)
+
         def trusted(self):
             port = self.server.server_port
             hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
@@ -154,6 +147,7 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
             if not self.trusted():
                 self.error(403, 'FORBIDDEN'); return
             try:
+                archive.assert_unchanged()
                 if len(self.path) > 4096:
                     raise ValueError('INVALID_REQUEST')
                 parsed = urlsplit(self.path)
@@ -161,23 +155,28 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
                     raise ValueError('INVALID_REQUEST')
                 query = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=16)
                 if parsed.path == '/api/meta' and not query:
-                    self.reply(200, dict(mode='readonly-replay', read_only=True,
+                    self.reply_read(200, dict(mode='readonly-replay', read_only=True,
+                        ready=True, archive_schema=archive.schema,
+                        world_id=archive.world_id,
                         capabilities=['readonly-replay','history-person','causal-trace','map-topology'],
                         limitations=['只读归档，不调用模型，不推进世界。']))
                 elif parsed.path == '/api/state':
                     if set(query)-{'seq'}:
                         raise ValueError('INVALID_SEQUENCE')
-                    self.reply(200, reader.snapshot(sequence(query)))
+                    self.reply_read(200, reader.snapshot(sequence(query)))
                 elif parsed.path == '/api/person':
                     if (set(query)-{'id','seq'} or 'id' not in query or len(query['id']) != 1
                             or not query['id'][0] or len(query['id'][0]) > 256):
                         raise ValueError('INVALID_PERSON')
-                    self.reply(200, reader.observe(query['id'][0], sequence(query)))
+                    self.reply_read(200, reader.observe(query['id'][0], sequence(query)))
                 elif parsed.path in ('/','/index.html','/app.js','/app.css') and not query:
                     name = 'index.html' if parsed.path == '/' else parsed.path[1:]
+                    archive.assert_unchanged()
                     self.send_payload(200, blobs[name], {'index.html':'text/html','app.js':'text/javascript','app.css':'text/css'}[name])
                 else:
                     self.error(404, 'NOT_FOUND')
+            except ReplayArchiveError as error:
+                self.error(409, error.code)
             except ValueError as error:
                 code = str(error) if str(error) in {'INVALID_SEQUENCE','INVALID_PERSON'} else 'INVALID_REQUEST'
                 self.error(400, code)
@@ -186,7 +185,48 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
             except Exception:
                 self.error(500, 'TECHNICAL_ERROR')
 
-    return ReplayHTTPServer(('127.0.0.1', port), Handler)
+    server = ReplayHTTPServer(('127.0.0.1', port), Handler)
+    server.archive = archive
+    server.replay_world = world
+    return server
+
+
+def _serve_until_stopped(server, run_for=None):
+    """Run the replay loop with bounded signal-safe shutdown semantics."""
+    stopped = threading.Event()
+    handlers = []
+
+    def stop(_signum, _frame):
+        stopped.set()
+
+    if threading.current_thread() is threading.main_thread():
+        for signum in (getattr(signal, 'SIGINT', None), getattr(signal, 'SIGTERM', None)):
+            if signum is None:
+                continue
+            try:
+                handlers.append((signum, signal.getsignal(signum)))
+                signal.signal(signum, stop)
+            except (OSError, ValueError):
+                pass
+    deadline = None if run_for is None else time.monotonic() + run_for
+    try:
+        while not stopped.is_set():
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                server.timeout = min(0.1, remaining)
+            else:
+                server.timeout = 0.1
+            server.handle_request()
+    except KeyboardInterrupt:
+        stopped.set()
+    finally:
+        for signum, previous in handlers:
+            try:
+                signal.signal(signum, previous)
+            except (OSError, ValueError):
+                pass
 
 
 def main(argv=None):
@@ -213,20 +253,12 @@ def main(argv=None):
         parser.error('replay input validation failed; no world created')
     try:
         import os
-        print(json.dumps(dict(mode='readonly-replay', read_only=True, pid=os.getpid(),
-            nonce=args.nonce, host='127.0.0.1', port=server.server_port)), flush=True)
-        if args.run_for is None:
-            server.serve_forever(poll_interval=0.1)
-        else:
-            deadline = time.monotonic() + args.run_for
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                server.timeout = min(0.1, remaining)
-                server.handle_request()
-    except KeyboardInterrupt:
-        pass
+        print(json.dumps(dict(event='REPLAY_READY', ready=True,
+            mode='readonly-replay', read_only=True, pid=os.getpid(),
+            nonce=args.nonce, host='127.0.0.1', port=server.server_port,
+            url='http://127.0.0.1:'+str(server.server_port)),
+            ensure_ascii=False, separators=(',', ':')), flush=True)
+        _serve_until_stopped(server, args.run_for)
     finally:
         server.server_close()
     return 0

@@ -1667,7 +1667,11 @@ class WorldStore:
             attempt.check()
         if _cold_entry is not None and (not readonly or attempt is not _cold_entry):
             raise RuntimeError('cold reader requires the original scoped Entry')
-        target = self.db_path.resolve().as_uri()+'?mode=ro' if readonly else str(self.db_path)
+        if readonly:
+            target = self.db_path.resolve().as_uri() + (
+                '?mode=ro&immutable=1' if self._immutable_readonly else '?mode=ro')
+        else:
+            target = str(self.db_path)
         options = dict(uri=True)  # Also honor read-only ATTACH URIs on write connections.
         if attempt is not None:
             options['factory'] = _AttemptConnection
@@ -1766,13 +1770,15 @@ class WorldStore:
                 try:db.rollback()
                 finally:db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH,old_length)
 
-    def __init__(self, db_path, scenario_path=None, *, execution_clock_ns=None):
+    def __init__(self, db_path, scenario_path=None, *, execution_clock_ns=None,
+                 immutable_readonly=False):
         import threading
         import weakref
         self._private_sources_lock = threading.RLock()
         self._private_sources = weakref.WeakSet()
         self._execution_clock_ns = time.time_ns if execution_clock_ns is None else execution_clock_ns
         self.db_path = Path(db_path)
+        self._immutable_readonly = immutable_readonly is True
         self._explicit_scenario = scenario_path is not None
         self.scenario_path = Path(scenario_path) if scenario_path is not None else DATA / 'scenarios' / 'iron-4.json'
 
@@ -4998,11 +5004,14 @@ class WorldStore:
                 return self._mutate(change)
         return self._mutate(change)
 
-    def edit_card(self, person_id, changes, *, coordinator=None):
+    def edit_card(self, person_id, changes, *, coordinator=None, expected_revision=None):
         if type(person_id) is not str or not person_id:
             raise WorldError('INVALID_PERSON', '人物标识必须为非空字符串')
         if type(changes) is not dict or not changes:
             raise WorldError('INVALID_CARD', '变更必须为非空对象')
+        if (expected_revision is not None
+                and (type(expected_revision) is not int or expected_revision < 1)):
+            raise WorldError('INVALID_CARD_VERSION', '人格卡基准版本必须为正整数')
         allowed = {'values', 'interests', 'risk', 'mission'}
         if not set(changes) <= allowed:
             raise WorldError('INVALID_CARD', '仅可编辑人格、利益、风险偏好和长期信念')
@@ -5010,6 +5019,8 @@ class WorldStore:
             if type(value) is not str or not value.strip() or len(value) > 2000:
                 raise WorldError('INVALID_CARD', '每项必须为非空字符串且不超过2000字')
         def change(state, db):
+            if expected_revision is not None and state['revision'] != expected_revision:
+                raise WorldError('STALE_CARD', '人物卡基准版本已变化，请重新读取后再提交')
             person = self._find(state['persons'], person_id, 'UNKNOWN_PERSON')
             person['card'] = {**person['card'], **changes}
             person['card_version'] = person.get('card_version', 1) + 1
