@@ -7,7 +7,10 @@
 - Scope implemented: strict replay archive admission and change detection, literal `python -m app.replay` readiness/bounded shutdown/refusal, read-only map/timeline/person routes, source-pinned browser assets, stale-card revision fencing, deterministic forward-only card validation, and a root-only successor supervisor wrapper around the existing 1488 lifecycle drain.
 - Frozen G1033/old fixture source files were not changed.
 - Added fake/contract coverage in `app/tests/test_issue4_replay_contract.py`; it uses temporary SQLite fixtures, local HTTP requests, source/DOM assertions, and no browser, model, provider, credential, device, or paid service.
-- Permitted checks currently passing: 7/7 Issue #4 contract tests; existing server/card/web contracts 13/13; targeted `py_compile`, Node syntax, and `git diff --check` are recorded after the final candidate readback.
+- Source implementation commit: `67fecbca030100ea37dd61a5580d05bbcca97761`.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0, 7/7; isolated `app.tests.test_server` exit 0, 10/10; `app.tests.test_web_assets` exit 0, 2/2; and the existing forward-card test exit 0, 1/1.
+- A combined rerun once hit the pre-existing storage-budget/socket contention (`EXECUTION_STORAGE_BUSY` plus one HTTP timeout); the same three focused groups passed when rerun independently. This was not treated as product evidence or fixed in Issue #4.
+- `python3 -m py_compile app/replay_archive.py app/replay.py app/server.py app/world.py app/tests/test_issue4_replay_contract.py`, `node --check app/web/app.js`, `node --check app/web/settings.js`, and `git diff --check` exited 0.
 - A broader pre-existing actor activation regression attempt was not accepted as Issue #4 evidence: it stopped at `EXECUTION_STORAGE_BUSY` during `open_or_recover_window` before the target assertion. No source change was made for that unrelated storage-budget failure.
 - The frozen `app.tests.test_readonly_replay` evidence fixture is absent from this clean checkout (`evidence/p11-readonly-replay-v1`); that old fixture suite was not altered or claimed as passed.
 - Real browser navigation/request/DOM witness and product acceptance were not authorized and remain explicitly unverified. Live model/provider, credential, device, release, and CI acceptance were not run.
