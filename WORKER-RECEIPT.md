@@ -7,7 +7,12 @@
 - Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for legacy due-bearing traces without queues, impossible trace visibility/version histories, replaced place IDs, late military activation, malformed crisis messages, and invalid crisis private-message references.
 - Permitted checks: all 34 Issue #4 contract methods passed across the route, admission, and forward-card/supervisor selectors; the combined admission rerun hit an environment timeout after 19 completed, then the remaining selectors passed individually. `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
-- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery commit, push, PR comment, and exact remote readback are recorded below after delivery.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit: `149b5d6d0d332090f196bd5af3ec049a6476103a`; it contains only the three intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `149b5d6d0d332090f196bd5af3ec049a6476103a`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `149b5d6d0d332090f196bd5af3ec049a6476103a`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7317660106`; the exact delivery body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source push and PR update. Its final receipt commit and exact remote head will be read back separately before the completion relay is written.
 
 # Issue #4 constrained fix/re-review R7
 
