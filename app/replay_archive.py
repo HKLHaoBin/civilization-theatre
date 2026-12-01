@@ -8,6 +8,7 @@ and refuses to serve after an external change.
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -26,6 +27,11 @@ _REQUIRED_STATE_KEYS = frozenset({
 _CARD_KEYS = frozenset(('values', 'interests', 'risk', 'mission'))
 _SIDECAR_SUFFIXES = ('-wal', '-shm', '-journal')
 _PERSON_OBSERVE_KEYS = frozenset(('name', 'country_id', 'office', 'location'))
+_OBSERVATION_KEYS = frozenset(('id', 'time', 'text', 'source'))
+_MESSAGE_KEYS = frozenset(('id', 'time', 'from', 'text'))
+_PUBLIC_COUNTRY_KEYS = frozenset(('id', 'name', 'color'))
+_PUBLIC_PLACE_KEYS = frozenset((
+    'id', 'name', 'country_id', 'population', 'grain', 'x', 'y', 'neighbors'))
 
 
 class ReplayArchiveError(ValueError):
@@ -162,17 +168,86 @@ def _validate_persons(persons):
     return person_ids
 
 
+def _nonempty_text(value):
+    return type(value) is str and bool(value.strip())
+
+
+def _finite_number(value):
+    return (type(value) in (int, float)
+            and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def _validate_public_state(state, persons):
+    countries = state.get('countries')
+    places = state.get('places')
+    if type(countries) is not list or type(places) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    country_ids = set()
+    for country in countries:
+        if (type(country) is not dict
+                or not _PUBLIC_COUNTRY_KEYS <= set(country)
+                or not _nonempty_text(country['id'])
+                or country['id'] in country_ids
+                or not _nonempty_text(country['name'])
+                or not _nonempty_text(country['color'])):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        country_ids.add(country['id'])
+
+    place_ids = set()
+    for place in places:
+        if (type(place) is not dict
+                or not _PUBLIC_PLACE_KEYS <= set(place)
+                or not _nonempty_text(place['id'])
+                or place['id'] in place_ids
+                or not _nonempty_text(place['name'])
+                or not _nonempty_text(place['country_id'])
+                or place['country_id'] not in country_ids
+                or not _finite_number(place['population'])
+                or place['population'] < 0
+                or not _finite_number(place['grain'])
+                or place['grain'] < 0
+                or not _finite_number(place['x'])
+                or not _finite_number(place['y'])
+                or type(place['neighbors']) is not list):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        for neighbor in place['neighbors']:
+            if (_nonempty_text(neighbor)
+                    or (type(neighbor) is dict and _nonempty_text(neighbor.get('to')))):
+                continue
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        place_ids.add(place['id'])
+
+    for person in persons:
+        if person['country_id'] not in country_ids:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        if person['location'] is not None and person['location'] not in place_ids:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_private_state(state, person_ids):
-    # Replay observation calls .items() and .get() on message entries; all
-    # private observation entries must therefore be JSON objects before startup.
+    # Replay observation projects these exact fields into the /api/person
+    # response; validate them before WorldStore can receive malformed JSON.
     for key in ('_observations', '_messages'):
         records = state.get(key)
         if type(records) is not dict or set(records) != person_ids:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        for entries in records.values():
-            if (type(entries) is not list
-                    or any(type(entry) is not dict for entry in entries)):
+        required = _OBSERVATION_KEYS if key == '_observations' else _MESSAGE_KEYS
+        for owner, entries in records.items():
+            if type(entries) is not list:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            for entry in entries:
+                if (type(entry) is not dict or not required <= set(entry)
+                        or not _nonempty_text(entry['id'])
+                        or type(entry['time']) is not int or entry['time'] < 0
+                        or not _nonempty_text(entry['text'])):
+                    raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+                if key == '_observations':
+                    if not _nonempty_text(entry['source']):
+                        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+                elif not _nonempty_text(entry['from']) or entry['from'] not in person_ids:
+                    raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
 def _validate_state(state, sequence, world_id):
@@ -193,14 +268,8 @@ def _validate_state(state, sequence, world_id):
         if type(state[key]) is not dict:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     person_ids = _validate_persons(state['persons'])
+    _validate_public_state(state, state['persons'])
     _validate_private_state(state, person_ids)
-    place_ids = set()
-    for place in state['places']:
-        if type(place) is not dict or type(place.get('id')) is not str or not place['id']:
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        if place['id'] in place_ids:
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        place_ids.add(place['id'])
 
 
 def _validate_legacy_state(state, sequence, world_id):
@@ -213,6 +282,7 @@ def _validate_legacy_state(state, sequence, world_id):
     if type(persons) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     person_ids = _validate_persons(persons)
+    _validate_public_state(state, persons)
     _validate_private_state(state, person_ids)
 
 

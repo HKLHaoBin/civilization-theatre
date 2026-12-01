@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R4
+
+- Stage: `i4-fix-r4-20261201`; child session: `local-3deb747e5acfb482f573eb5740e67e468ccb5839ac676cce4ffcd889fe740757`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `979d5b02e2ea5e657f09ad106bafd0379f674a1a`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied replay integrity/deep-schema findings: replay snapshot/observation reads now revalidate the attested world.sqlite/WAL/SHM state after WorldStore reads and immediately before success responses; private message/observation entries now require their frontend/replay fields and valid types; public countries, places, neighbor structures, and person-linked locations are validated before strict or legacy readiness.
+- Added focused redacted regressions for post-read archive changes on `/api/state` and `/api/person`, empty/incomplete private entries in strict and legacy archives, and incomplete person-linked public place data.
+- Preserved CLI/archive/server/frontend/1488 supervisor contracts, WAL/SHM/journal immutability, manifest digest attestation, no model/provider calls, no world writes, forward-only card CAS, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 18 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend blank-card regression passed 1/1. Node syntax checks, `py_compile`, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests/receipt delivery commit, exact remote head, PR update comment, and final PR readback will be appended after the authorized commit/push/readback sequence. Review remains `not-started`; no self-review or merge was performed.
+
 # Issue #4 constrained fix/re-review R3
 
 - Stage: `i4-fix-r3-20261201`; child session: `local-4fcbda38b39c091ca69239788139c2c0ab94112ae2f210b9898dd9407aa2628f`.

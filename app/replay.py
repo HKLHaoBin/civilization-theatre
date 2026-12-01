@@ -55,11 +55,14 @@ class ReplayReader:
         state['runtime'] = dict(read_only=True, busy=False, pause_requested=False, error=None)
         if seq is not None:
             state['runtime']['historical'] = True
+        self._assert_archive()
         return state
 
     def observe(self, person_id, seq=None):
         self._assert_archive()
-        return self._world.observe(person_id, seq=seq)
+        view = self._world.observe(person_id, seq=seq)
+        self._assert_archive()
+        return view
 
 
 
@@ -115,6 +118,10 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
         def reply(self, status, body):
             self.send_payload(status, json.dumps(body, ensure_ascii=False, allow_nan=False).encode('utf-8'), 'application/json')
 
+        def reply_read(self, status, body):
+            archive.assert_unchanged()
+            self.reply(status, body)
+
         def trusted(self):
             port = self.server.server_port
             hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
@@ -148,7 +155,7 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
                     raise ValueError('INVALID_REQUEST')
                 query = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=16)
                 if parsed.path == '/api/meta' and not query:
-                    self.reply(200, dict(mode='readonly-replay', read_only=True,
+                    self.reply_read(200, dict(mode='readonly-replay', read_only=True,
                         ready=True, archive_schema=archive.schema,
                         world_id=archive.world_id,
                         capabilities=['readonly-replay','history-person','causal-trace','map-topology'],
@@ -156,14 +163,15 @@ def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
                 elif parsed.path == '/api/state':
                     if set(query)-{'seq'}:
                         raise ValueError('INVALID_SEQUENCE')
-                    self.reply(200, reader.snapshot(sequence(query)))
+                    self.reply_read(200, reader.snapshot(sequence(query)))
                 elif parsed.path == '/api/person':
                     if (set(query)-{'id','seq'} or 'id' not in query or len(query['id']) != 1
                             or not query['id'][0] or len(query['id'][0]) > 256):
                         raise ValueError('INVALID_PERSON')
-                    self.reply(200, reader.observe(query['id'][0], sequence(query)))
+                    self.reply_read(200, reader.observe(query['id'][0], sequence(query)))
                 elif parsed.path in ('/','/index.html','/app.js','/app.css') and not query:
                     name = 'index.html' if parsed.path == '/' else parsed.path[1:]
+                    archive.assert_unchanged()
                     self.send_payload(200, blobs[name], {'index.html':'text/html','app.js':'text/javascript','app.css':'text/css'}[name])
                 else:
                     self.error(404, 'NOT_FOUND')

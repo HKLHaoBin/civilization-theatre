@@ -185,6 +185,36 @@ class ReplayRouteContractTests(ReplayHTTPMixin, unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
 
+    def test_snapshot_read_rechecks_archive_before_serving_response(self):
+        self.start_server(self.fixture)
+        world = getattr(self.server, 'replay_world')
+        original = world.snapshot
+
+        def late_snapshot(seq=None):
+            state = original(seq)
+            Path(str(self.fixture.db) + '-wal').write_bytes(b'late snapshot change')
+            return state
+
+        with patch.object(world, 'snapshot', side_effect=late_snapshot):
+            status, body, _ = self.request('/api/state')
+        self.assertEqual(status, 409)
+        self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
+
+    def test_observe_read_rechecks_archive_before_serving_response(self):
+        self.start_server(self.fixture)
+        world = getattr(self.server, 'replay_world')
+        original = world.observe
+
+        def late_observe(person_id, seq=None):
+            view = original(person_id, seq=seq)
+            Path(str(self.fixture.db) + '-wal').write_bytes(b'late observation change')
+            return view
+
+        with patch.object(world, 'observe', side_effect=late_observe):
+            status, body, _ = self.request('/api/person?id=person-1&seq=1')
+        self.assertEqual(status, 409)
+        self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
+
     def test_wal_archive_never_creates_or_serves_untracked_sidecars(self):
         self.fixture._make_wal_archive()
         sidecars = [Path(str(self.fixture.db) + suffix)
@@ -325,6 +355,41 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                         legacy=legacy)
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archive_reject_incomplete_private_entries_before_startup(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('empty message', lambda state: state['_messages'].update({'person-1': [{}]})),
+            ('message without text', lambda state: state['_messages'].update({
+                'person-1': [{'id': 'message-1', 'time': 0, 'from': 'person-1'}]})),
+            ('empty observation', lambda state: state['_observations'].update({'person-1': [{}]})),
+            ('observation without source', lambda state: state['_observations'].update({
+                'person-1': [{'id': 'observation-1', 'time': 0, 'text': '已知'}]})),
+        )
+        for legacy in (False, True):
+            for label, mutate in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(mutate, legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archive_reject_incomplete_public_place_before_startup(self):
+        from app.replay import make_replay_server
+        fields = ('name', 'country_id', 'population', 'grain', 'x', 'y', 'neighbors')
+        for legacy in (False, True):
+            for field in fields:
+                with self.subTest(legacy=legacy, field=field):
+                    self._rewrite_fixture_states(
+                        lambda state, field=field: state['places'][0].pop(field, None),
+                        legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+            with self.subTest(legacy=legacy, field='person location'):
+                self._rewrite_fixture_states(
+                    lambda state: state['persons'][0].update(location='missing-place'),
+                    legacy=legacy)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
 
     def test_literal_module_dispatch_help_and_valid_startup_shutdown(self):
         command = [sys.executable, '-B', '-m', 'app.replay',
