@@ -90,6 +90,19 @@ class Issue4ArchiveFixture:
                     'world_id': world_override or self.world_id, 'files': files}
         self.manifest.write_text(json.dumps(manifest, sort_keys=True), encoding='utf-8')
 
+    def _make_wal_archive(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            if db.execute('PRAGMA journal_mode=WAL').fetchone()[0] != 'wal':
+                raise AssertionError('fixture could not enter WAL mode')
+            db.commit()
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            db.commit()
+        for suffix in ('-wal', '-shm', '-journal'):
+            sidecar = Path(str(self.db) + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                sidecar.unlink()
+        self._write_manifest()
+
     def kwargs(self, **overrides):
         values = dict(source_manifest=self.manifest, data_dir=self.data,
                       web_root=ROOT / 'app/web', nonce='issue4-test', port=0)
@@ -171,6 +184,22 @@ class ReplayRouteContractTests(ReplayHTTPMixin, unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
 
+    def test_wal_archive_never_creates_or_serves_untracked_sidecars(self):
+        self.fixture._make_wal_archive()
+        sidecars = [Path(str(self.fixture.db) + suffix)
+                    for suffix in ('-wal', '-shm', '-journal')]
+        self.assertFalse(any(path.exists() or path.is_symlink() for path in sidecars))
+        self.start_server(self.fixture)
+        self.assertFalse(any(path.exists() or path.is_symlink() for path in sidecars))
+        status, state, _ = self.request('/api/state')
+        self.assertEqual(status, 200)
+        self.assertEqual(state['revision'], 2)
+        self.assertFalse(any(path.exists() or path.is_symlink() for path in sidecars))
+        sidecars[0].write_bytes(b'late WAL state')
+        status, body, _ = self.request('/api/state')
+        self.assertEqual(status, 409)
+        self.assertEqual(body['error']['code'], 'ARCHIVE_CHANGED')
+
 
 class ReplayAdmissionContractTests(unittest.TestCase):
     def setUp(self):
@@ -191,6 +220,29 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         self.fixture._write_manifest()
         with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
             make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_archive_requires_every_observe_person_field_before_startup(self):
+        from app.replay import make_replay_server
+        for field in ('name', 'country_id', 'office', 'location'):
+            with self.subTest(field=field):
+                for suffix in ('-wal', '-shm', '-journal'):
+                    path = Path(str(self.fixture.db) + suffix)
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                if self.fixture.db.exists():
+                    self.fixture.db.unlink()
+                self.fixture._write_database()
+                with closing(sqlite3.connect(self.fixture.db)) as db:
+                    rows = db.execute('SELECT seq,state FROM snapshots').fetchall()
+                    for sequence, raw in rows:
+                        state = json.loads(raw)
+                        state['persons'][0].pop(field, None)
+                        db.execute('UPDATE snapshots SET state=? WHERE seq=?',
+                                   (json.dumps(state, ensure_ascii=False, sort_keys=True), sequence))
+                    db.commit()
+                self.fixture._write_manifest()
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
 
     def test_literal_module_dispatch_help_and_valid_startup_shutdown(self):
         command = [sys.executable, '-B', '-m', 'app.replay',
@@ -217,6 +269,87 @@ class ReplayAdmissionContractTests(unittest.TestCase):
 
 
 class ForwardCardAndSupervisorContractTests(unittest.TestCase):
+    def test_public_card_route_requires_forward_cas_and_rejects_stale_writes(self):
+        from app.server import RequestError, make_server
+
+        class World:
+            pass
+
+        class Actors:
+            adjudicator = None
+            real_gateway = None
+            real_settings = None
+
+        world = World()
+        actors = Actors()
+
+        class Coordinator:
+            def __init__(self):
+                self.world = world
+                self.actors = actors
+                self.busy = False
+                self.revision = 1
+                self.accepted = []
+
+            def edit_card(self, person_id, changes, *, expected_revision=None):
+                if expected_revision != self.revision:
+                    raise RequestError(409, 'STALE_CARD', '人物卡基准版本已变化')
+                self.accepted.append((person_id, changes, expected_revision))
+                self.revision += 1
+                return {'revision': self.revision, 'person_id': person_id}
+
+            def close(self):
+                return None
+
+        coordinator = Coordinator()
+        server = make_server(world, actors, port=0, coordinator=coordinator)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01})
+        thread.start()
+
+        def request(path, method='GET', body=None, headers=None):
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+            try:
+                connection.request(method, path, body=body, headers=headers or {})
+                response = connection.getresponse()
+                raw = response.read()
+                value = json.loads(raw) if raw else None
+                return response.status, value
+            finally:
+                connection.close()
+
+        try:
+            status, meta = request('/api/meta')
+            self.assertEqual(status, 200)
+            headers = {
+                'Content-Type': 'application/json',
+                'Origin': f'http://127.0.0.1:{server.server_port}',
+                'X-Theatre-CSRF': meta['csrf'],
+            }
+
+            def post(payload):
+                raw = json.dumps(payload).encode('utf-8')
+                return request('/api/card', 'POST', raw,
+                               headers={**headers, 'Content-Length': str(len(raw))})
+
+            base = {'person_id': 'person-1', 'changes': {'mission': '前向修改'}}
+            for payload in (base, {**base, 'base_revision': '1'},
+                            {**base, 'base_revision': 0}, {**base, 'base_revision': True}):
+                status, body = post(payload)
+                self.assertEqual(status, 400)
+                self.assertEqual(body['error']['code'], 'INVALID_CARD_VERSION')
+            status, body = post({**base, 'base_revision': 1})
+            self.assertEqual(status, 200)
+            self.assertEqual(body['revision'], 2)
+            status, body = post({**base, 'base_revision': 1})
+            self.assertEqual(status, 409)
+            self.assertEqual(body['error']['code'], 'STALE_CARD')
+            self.assertEqual(len(coordinator.accepted), 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+
     def test_card_revision_guard_is_forward_only_and_deterministic(self):
         from app.world import WorldError, WorldStore
         state = {'revision': 1, 'time': 0, 'persons': [{

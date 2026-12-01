@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R1
+
+- Stage: `i4-fix-r1-20261201`; child session: `local-b979f902e312531620f8c4c563a9c4031a8371fadc951a20ba69b706393a3686`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `80131d99837ad815d750551af696f018b6141027`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the clean linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and implementation relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the four supplied review findings: WAL/SHM/journal archive fencing with immutable WAL reads, strict person-field admission before replay startup, mandatory public forward-only card CAS, and visible frontend blank-card validation without an unhandled async rejection.
+- Replay CLI argv/module dispatch, readiness/refusal, map/timeline/person routes, no-write replay boundary, 1488 successor supervisor, merged I2/I5/I6/I7 contracts, G1033/old fixtures, and forward-only card semantics remain in scope and were not intentionally redesigned.
+- Added focused fake/redacted regressions in `app/tests/test_issue4_replay_contract.py` and `app/tests/test_issue4_frontend.mjs`; the existing server contract double now supplies the required public card base revision.
+- Current local checks: Issue #4 contract 10/10, server contract 10/10, web assets 2/2, and frontend blank-card fake-DOM regression 1/1. `py_compile`, Node syntax checks, and `git diff --check` exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/receipt commit and exact remote head are pending the authorized commit, push, PR update, and readback. Review remains `not-started`; no self-review or merge was performed.
+
 # Issue #4 implementation R1
 
 - Stage: `i4-implementation-r1-20261201`; child session: `local-8008e693549b50ef07b512210c6dd36fab9fea7f290846fea44a0ecda7430b67`.

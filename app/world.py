@@ -1667,7 +1667,11 @@ class WorldStore:
             attempt.check()
         if _cold_entry is not None and (not readonly or attempt is not _cold_entry):
             raise RuntimeError('cold reader requires the original scoped Entry')
-        target = self.db_path.resolve().as_uri()+'?mode=ro' if readonly else str(self.db_path)
+        if readonly:
+            target = self.db_path.resolve().as_uri() + (
+                '?mode=ro&immutable=1' if self._immutable_readonly else '?mode=ro')
+        else:
+            target = str(self.db_path)
         options = dict(uri=True)  # Also honor read-only ATTACH URIs on write connections.
         if attempt is not None:
             options['factory'] = _AttemptConnection
@@ -1766,13 +1770,15 @@ class WorldStore:
                 try:db.rollback()
                 finally:db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH,old_length)
 
-    def __init__(self, db_path, scenario_path=None, *, execution_clock_ns=None):
+    def __init__(self, db_path, scenario_path=None, *, execution_clock_ns=None,
+                 immutable_readonly=False):
         import threading
         import weakref
         self._private_sources_lock = threading.RLock()
         self._private_sources = weakref.WeakSet()
         self._execution_clock_ns = time.time_ns if execution_clock_ns is None else execution_clock_ns
         self.db_path = Path(db_path)
+        self._immutable_readonly = immutable_readonly is True
         self._explicit_scenario = scenario_path is not None
         self.scenario_path = Path(scenario_path) if scenario_path is not None else DATA / 'scenarios' / 'iron-4.json'
 

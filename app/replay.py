@@ -76,8 +76,11 @@ def _validated_inputs(source_manifest, data_dir, web_root, nonce, port):
 def make_replay_server(*, source_manifest, data_dir, web_root, nonce, port):
     archive = _validated_inputs(source_manifest, data_dir, web_root, nonce, port)
     from .world import WorldStore, WorldError
-    world = WorldStore(archive.world_path)
-    if world.snapshot()['world_id'] != archive.world_id:
+    world = WorldStore(archive.world_path,
+                       immutable_readonly=archive.immutable_readonly)
+    initial = world.snapshot()
+    archive.assert_unchanged()
+    if not isinstance(initial, dict) or initial.get('world_id') != archive.world_id:
         raise ValueError('WORLD_MISMATCH')
     reader = ReplayReader(world, archive)
     blobs = archive.web_blobs

@@ -24,7 +24,7 @@ class WorldDouble:
         self.state['status']='technical_paused'
         return self.snapshot()
     def observe(self,person): return {'person':{'id':person},'observations':[],'messages':[]}
-    def edit_card(self,person,changes): return self.snapshot()
+    def edit_card(self,person,changes,*,expected_revision=None): return self.snapshot()
 
 class ActorsDouble:
     def __init__(self): self.calls=[]
@@ -95,7 +95,7 @@ class ServerTests(unittest.TestCase):
 
     def test_authorized_pause_and_forward_card_edit(self):
         for route,body in (('/api/control',{'action':'pause'}),
-                           ('/api/card',{'person_id':'p1','changes':{'values':'谨慎'}})):
+                           ('/api/card',{'person_id':'p1','changes':{'values':'谨慎'},'base_revision':1})):
             code,raw,_=self.request(route,'POST',json.dumps(body),self.authorized_headers())
             self.assertEqual(code,200,raw)
             self.assertEqual(json.loads(raw)['status'],'user_paused')

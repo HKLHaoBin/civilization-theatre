@@ -24,6 +24,8 @@ _REQUIRED_STATE_KEYS = frozenset({
     'ledger', 'pathology', '_observations', '_messages',
 })
 _CARD_KEYS = frozenset(('values', 'interests', 'risk', 'mission'))
+_SIDECAR_SUFFIXES = ('-wal', '-shm', '-journal')
+_PERSON_OBSERVE_KEYS = frozenset(('name', 'country_id', 'office', 'location'))
 
 
 class ReplayArchiveError(ValueError):
@@ -57,6 +59,33 @@ def _sha256_file(path):
             if not chunk:
                 return digest.hexdigest()
             digest.update(chunk)
+
+
+def _sidecar_fingerprint(world_path):
+    fingerprints = []
+    for suffix in _SIDECAR_SUFFIXES:
+        sidecar = Path(str(world_path) + suffix)
+        try:
+            if sidecar.is_symlink():
+                fingerprints.append((suffix, 'symlink', None))
+            elif not sidecar.exists():
+                fingerprints.append((suffix, 'absent', None))
+            elif not sidecar.is_file():
+                fingerprints.append((suffix, 'other', None))
+            else:
+                fingerprints.append((suffix, 'file', _sha256_file(sidecar)))
+        except OSError:
+            fingerprints.append((suffix, 'unreadable', None))
+    return tuple(fingerprints)
+
+
+def _uses_wal_header(path):
+    try:
+        with path.open('rb') as stream:
+            header = stream.read(20)
+    except OSError:
+        raise ReplayArchiveError('INVALID_FILE') from None
+    return len(header) >= 20 and header[18:20] == b'\x02\x02'
 
 
 def _canonical_world_id(value):
@@ -129,7 +158,12 @@ def _validate_state(state, sequence, world_id):
     person_ids = set()
     for person in state['persons']:
         if (type(person) is not dict or type(person.get('id')) is not str
-                or not person['id'] or person['id'] in person_ids):
+                or not person['id'] or person['id'] in person_ids
+                or not _PERSON_OBSERVE_KEYS <= set(person)
+                or any(type(person[key]) is not str or not person[key].strip()
+                       for key in ('name', 'country_id', 'office'))
+                or (person['location'] is not None
+                    and (type(person['location']) is not str or not person['location'].strip()))):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         person_ids.add(person['id'])
         _validate_card(person)
@@ -156,8 +190,8 @@ def _validate_legacy_state(state, sequence, world_id):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
-def _validate_database(path, world_id, *, strict):
-    uri = path.as_uri() + '?mode=ro'
+def _validate_database(path, world_id, *, strict, immutable=False):
+    uri = path.as_uri() + ('?mode=ro&immutable=1' if immutable else '?mode=ro')
     try:
         with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
             tables = {row[0] for row in db.execute(
@@ -202,6 +236,8 @@ class ReplayArchive:
     schema: str
     web_blobs: dict
     world_sha256: str
+    sidecar_fingerprint: tuple = ()
+    immutable_readonly: bool = False
 
     @classmethod
     def open(cls, source_manifest, data_dir, web_root):
@@ -244,17 +280,23 @@ class ReplayArchive:
             if name != 'world.sqlite':
                 blobs[name] = raw
         world_path = data / 'world.sqlite'
-        for suffix in ('-wal', '-shm', '-journal'):
-            sidecar = Path(str(world_path) + suffix)
-            if sidecar.exists() or sidecar.is_symlink():
-                raise ReplayArchiveError('UNSAFE_SIDECAR')
-        _validate_database(world_path, world_id, strict=not legacy_manifest)
+        sidecar_fingerprint = _sidecar_fingerprint(world_path)
+        if any(kind != 'absent' for _, kind, _ in sidecar_fingerprint):
+            raise ReplayArchiveError('UNSAFE_SIDECAR')
+        immutable_readonly = _uses_wal_header(world_path)
+        _validate_database(world_path, world_id, strict=not legacy_manifest,
+                           immutable=immutable_readonly)
+        if _sidecar_fingerprint(world_path) != sidecar_fingerprint:
+            raise ReplayArchiveError('UNSAFE_SIDECAR')
         try:
             world_sha256 = _sha256_file(world_path)
         except OSError:
             raise ReplayArchiveError('INVALID_FILE') from None
+        if _sidecar_fingerprint(world_path) != sidecar_fingerprint:
+            raise ReplayArchiveError('UNSAFE_SIDECAR')
         return cls(manifest_path, data, web, world_path, world_id,
-                   schema, blobs, world_sha256)
+                   schema, blobs, world_sha256, sidecar_fingerprint,
+                   immutable_readonly)
 
     def assert_unchanged(self):
         if self.world_path.is_symlink() or not self.world_path.is_file():
@@ -264,4 +306,6 @@ class ReplayArchive:
         except OSError:
             raise ReplayArchiveError('ARCHIVE_CHANGED') from None
         if current != self.world_sha256:
+            raise ReplayArchiveError('ARCHIVE_CHANGED')
+        if _sidecar_fingerprint(self.world_path) != self.sidecar_fingerprint:
             raise ReplayArchiveError('ARCHIVE_CHANGED')

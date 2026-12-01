@@ -459,10 +459,10 @@ export function boot(doc = document, fetcher = window.fetch.bind(window)) {
     event.preventDefault();
     if (!policy().card || !personId || !person()) return;
     const id = personId;
-    const changes = cardChanges(Object.fromEntries(CARD_KEYS.map(key => [key,$('card-form').elements.namedItem(key).value])));
-    drafts.set(id,changes); busy = true; stateGate.invalidate(); personGate.invalidate(); updateControls();
-    show('card-feedback','正在保存前向修改…');
     try {
+      const changes = cardChanges(Object.fromEntries(CARD_KEYS.map(key => [key,$('card-form').elements.namedItem(key).value])));
+      drafts.set(id,changes); busy = true; stateGate.invalidate(); personGate.invalidate(); updateControls();
+      show('card-feedback','正在保存前向修改…');
       await api('/api/card',{person_id:id,base_revision:snapshot.revision,changes});
       const verified = await loadState(null);
       const saved = snapshot?.persons.find(p => p.id === id)?.card;

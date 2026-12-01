@@ -662,16 +662,18 @@ def make_server(world,actors,port=17431, *, coordinator=None):
                     elif body['action']=='resume': self.reply(200,coordinator.resume())
                     else: raise RequestError(409,'NOT_READY','连续运行尚未就绪')
                 elif self.path=='/api/card':
+                    base_revision=body.get('base_revision')
+                    if (set(body) != {'person_id','changes','base_revision'}
+                            or type(base_revision) is not int or base_revision < 1):
+                        raise RequestError(400,'INVALID_CARD_VERSION','人格卡基准版本必须为正整数')
                     changes=body.get('changes')
-                    allowed_body_sets=({'person_id','changes'}, {'person_id','changes','base_revision'})
-                    if (set(body) not in allowed_body_sets or not isinstance(body['person_id'],str)
+                    if (not isinstance(body['person_id'],str)
                             or not isinstance(changes,dict) or not changes
                             or not set(changes)<={'values','interests','risk','mission'}
-                            or any(not isinstance(v,str) or not v.strip() or len(v)>2000 for v in changes.values())
-                            or ('base_revision' in body and (type(body['base_revision']) is not int or body['base_revision'] < 1))):
+                            or any(not isinstance(v,str) or not v.strip() or len(v)>2000 for v in changes.values())):
                         raise RequestError(400,'INVALID_CARD','仅可编辑人格、利益、风险偏好和长期信念')
                     self.reply(200,coordinator.edit_card(body['person_id'],changes,
-                        expected_revision=body.get('base_revision')))
+                        expected_revision=base_revision))
                 else: raise RequestError(404,'NOT_FOUND','接口不存在')
             except Exception as error:
                 self.error_reply(error)
