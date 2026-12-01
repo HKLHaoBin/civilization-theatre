@@ -559,6 +559,11 @@ class ReplayAdmissionContractTests(unittest.TestCase):
               ('intent-1', 'decision', 1, 1),
               ('intent-1', 'decision', 2, 2),
               ('intent-1', 'commit', 1, 2)], 1),
+            ('future base for visible commit',
+             [("intent-1", 1, {**decision(), 'base_revision': 2})],
+             [('intent-1', 'proposal', 0, 1),
+              ('intent-1', 'decision', 1, 1),
+              ('intent-1', 'commit', 1, 2)], 1),
         )
         for label, decisions, timeline, receipt_version in cases:
             with self.subTest(case=label):
@@ -577,6 +582,40 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                 1)
             server = make_replay_server(**self.fixture.kwargs())
             server.server_close()
+
+        with self.subTest(case='stale base at unrelated later commit revision'):
+            self.fixture = Issue4ArchiveFixture(self)
+            decision_data = decision()
+            receipt = {
+                'world_id': self.fixture.world_id, 'person_id': 'person-1',
+                'intent_id': 'intent-1', 'decision_version': 1,
+                'time': 0, 'effect': {'effects': [{'action': 'wait'}]},
+            }
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                state = json.loads(db.execute(
+                    'SELECT state FROM snapshots WHERE seq=2').fetchone()[0])
+                state['revision'] = 3
+                state['time'] = 2 * 86400
+                db.execute('INSERT INTO snapshots VALUES (?,?)', (
+                    3, json.dumps(state, ensure_ascii=False, sort_keys=True)))
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                           ('intent-1', 1, json.dumps(decision_data, ensure_ascii=False)))
+                db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                    ('intent-1', 'proposal', 0, 1),
+                    ('intent-1', 'decision', 1, 1),
+                    ('intent-1', 'commit', 1, 3)))
+                db.commit()
+            self.fixture._write_manifest()
+            with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                make_replay_server(**self.fixture.kwargs())
 
     def test_place_ids_cannot_be_replaced_after_genesis(self):
         from app.replay import make_replay_server
@@ -846,6 +885,86 @@ class ReplayAdmissionContractTests(unittest.TestCase):
             self._rewrite_fixture_states(configure_bad_reference)
             with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                 make_replay_server(**self.fixture.kwargs())
+
+    def test_crisis_delivery_inverse_and_status_consistency_before_ready(self):
+        from app.crisis import crisis_digest
+        from app.replay import make_replay_server
+
+        declaration = {
+            'version': 'p10-crisis-episode-v1', 'assumptions': '合成危机规则',
+            'episode_id': 'episode-1', 'seed': 1, 'country_ids': ['country-1'],
+            'decision_timeout_seconds': 10, 'extinction_policy': 'all-offices-vacant',
+            'stimuli': [],
+        }
+        config_countries = [{
+            'id': 'country-1',
+            'positions': [{'person_id': 'person-1'}, {'person_id': 'person-2'}],
+        }]
+
+        def crisis_ledger(messages, responses=None):
+            return {
+                'version': declaration['version'], 'episode_id': declaration['episode_id'],
+                'seed': declaration['seed'], 'rules_sha256': crisis_digest(declaration),
+                'country_ids': ['country-1'], 'ordinal': 0,
+                'country_status': {'country-1': 'active'}, 'messages': messages,
+                'commands': [], 'responses': responses or [], 'failures': [], 'artifacts': [],
+                'inheritances': [], 'transitions': [],
+            }
+
+        def configure(state, status, with_private):
+            state['_config'] = {
+                'countries': config_countries,
+                'crisis_episode': declaration,
+            }
+            state['persons'].append({
+                'id': 'person-2', 'name': '测试副手', 'country_id': 'country-1',
+                'office': 'finance', 'location': 'place-1',
+                'card': Issue4ArchiveFixture._card('副手'),
+                'card_version': 1, 'card_author': 'scenario',
+            })
+            state['_observations']['person-2'] = []
+            state['_messages']['person-2'] = []
+            delivered = status in ('delivered', 'responded')
+            message = {
+                'id': 'crisis-message-1', 'stimulus_id': None, 'intent_id': None,
+                'sender_person_id': 'person-1', 'recipient_person_id': 'person-2',
+                'sender_country_id': 'country-1', 'recipient_country_id': 'country-1',
+                'visibility': 'recipient', 'status': status,
+                'message_time': 0, 'due_at': 10, 'destination': 'place-1',
+                'command_id': None, 'response_id': 'response-1' if status == 'responded' else None,
+                'delivered_at': 0 if delivered else None,
+                'decision_due_at': 20 if delivered else None, 'terminal_reason': None,
+                'resolved_revision': None, 'cause_ref': {},
+            }
+            if with_private:
+                state['_messages']['person-2'].append({
+                    'id': message['id'], 'time': 0, 'from': 'person-1',
+                    'text': 'redacted crisis text', 'crisis_message_id': message['id'],
+                })
+            responses = [{'id': 'response-1'}] if status == 'responded' else []
+            state.update(
+                _crisis=crisis_ledger([message], responses),
+                _crisis_payloads={'crisis-message-1': 'redacted crisis text'})
+
+        cases = (
+            ('delivered crisis message without private row', 'delivered', False),
+            ('responded crisis message without private row', 'responded', False),
+            ('scheduled private row rendered as delivered', 'scheduled', True),
+            ('sent private row rendered as delivered', 'sent', True),
+        )
+        for label, status, with_private in cases:
+            with self.subTest(case=label):
+                self._rewrite_fixture_states(
+                    lambda state, status=status, with_private=with_private:
+                    configure(state, status, with_private))
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+        with self.subTest(case='delivered crisis message with its private row remains readable'):
+            self._rewrite_fixture_states(
+                lambda state: configure(state, 'delivered', True))
+            server = make_replay_server(**self.fixture.kwargs())
+            server.server_close()
 
     def test_auxiliary_observation_state_refuses_missing_config_and_military(self):
         from app.replay import make_replay_server

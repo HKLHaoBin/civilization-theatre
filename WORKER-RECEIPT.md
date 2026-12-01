@@ -1,3 +1,14 @@
+# Issue #4 constrained fix/re-review R9
+
+- Stage: `i4-fix-r9-20261202`; child session: `local-69744bfc62548affe21fd971c48b8fa8e0af6853477084ea968dc8aaa3fd2090`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `7c4fe21edc5f4ffa685aea6f78af9b1d55c2d66e`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive-history consistency gaps: committed producer decisions now require exact `base_revision + 1 == commit visible_from`, rejecting stale, future, and unrelated later commit anchors; crisis ledger/private-message joins now enforce one inverse row, delivery-permitted statuses, required delivered/responded rows, and no scheduled/sent delivery rendering before readiness.
+- Preserved all prior replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for future and stale producer bases, unrelated later commit visibility, missing delivered/responded crisis private rows, and scheduled/sent crisis rows incorrectly rendered as delivered; a valid delivered inverse remains readable.
+- Permitted checks: `app.tests.test_issue4_replay_contract` passed 35 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery and exact remote/PR readback will be recorded after delivery; no values are fabricated.
+
 # Issue #4 constrained fix/re-review R8
 
 - Stage: `i4-fix-r8-20261201`; child session: `local-322fe1ced42ed3706e6e9618ff75a86e7006c76ed342bccba6ff36b7802dbe7c`.

@@ -444,6 +444,7 @@ def _validate_crisis_state(state, person_ids):
                 and message['response_id'] not in response_ids):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
+    private_by_crisis = {}
     for owner, entries in state['_messages'].items():
         for entry in entries:
             if 'crisis_message_id' not in entry:
@@ -452,10 +453,32 @@ def _validate_crisis_state(state, person_ids):
             if type(reference) is not str or not reference or reference not in messages:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             message = messages[reference]
+            if reference in private_by_crisis:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             if (entry.get('id') != reference
                     or owner != message['recipient_person_id']
                     or entry.get('from') != message['sender_person_id']
                     or entry.get('command_id') != message['command_id']):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            if not (message['status'] in ('delivered', 'responded')
+                    or (message['status'] == 'cancelled_by_death'
+                        and message['delivered_at'] is not None)):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+            private_by_crisis[reference] = entry
+
+    for message_id, message in messages.items():
+        status = message['status']
+        if status in ('scheduled', 'sent'):
+            if (message['delivered_at'] is not None
+                    or message['decision_due_at'] is not None):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif status in ('delivered', 'responded'):
+            if (type(message['delivered_at']) is not int
+                    or type(message['decision_due_at']) is not int
+                    or message_id not in private_by_crisis):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif status == 'cancelled_by_death' and message['delivered_at'] is not None:
+            if message_id not in private_by_crisis:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
@@ -803,8 +826,8 @@ def _validate_trace_tables(db, states, world_id):
                     or commit_version != decisions[-1][0]
                     or any(visible >= commit_visible
                            for _version, visible in decisions)
-                    or decision_rows[(intent_id, commit_version)]['base_revision']
-                    > commit_visible):
+                    or (decision_rows[(intent_id, commit_version)]['base_revision'] + 1
+                        != commit_visible)):
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
     for (intent_id, kind, version), visible_from in timeline_rows.items():
