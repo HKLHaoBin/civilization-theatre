@@ -1,4 +1,17 @@
+# Issue #4 constrained fix/re-review R7
+
+- Stage: `i4-fix-r7-20261201`; child session: `local-c72b5cb644326b0b4848bd273975b478c6708b9bc72ede7ea4f72235f29780c8`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `5f9beb066dea39e4052981e2eb6f14c6e388ac53`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied R7 archive integrity/semantic gaps: committed trace receipts now require the exact trace identity fields and non-empty `effect.effects`; every persisted queue node has the common trace-consumable identity shape; durable DM proposal/decision/timeline rows must be mutually connected; trace decisions match `Adjudicator.record` cardinalities, exact top-level fields, and item types; and `_config.military` must exactly mirror `state.military.version` and `state.military.rules`.
+- Preserved previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for missing receipt effect/identity, null and malformed queue entries, disconnected DM intents/timeline rows, decision cardinality/item-shape violations, and contradictory military mirrors.
+- Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 29 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend card-validation regression exit 0; 3 checks passed. `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery commit, push, PR update, and exact remote readback are recorded below after delivery; review remains `not-started`.
+
 # Issue #4 constrained fix/re-review R6
+
 
 - Stage: `i4-fix-r6-20261201`; child session: `local-2651621ebc35175b7f75a4d45946a6bfae028112684e1066c33fc5bea8d44be4`.
 - Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `41fc786b8cbac6fa91a6a006dfbdb00f0b31e5b1`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.

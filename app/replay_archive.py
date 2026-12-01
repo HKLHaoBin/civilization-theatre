@@ -47,6 +47,9 @@ _TRACE_COLUMNS = {
 _TRACE_DECISION_KEYS = frozenset((
     'world_id', 'base_revision', 'ruling', 'reason', 'goal',
     'costs', 'benefits', 'effects'))
+_QUEUE_KEYS = frozenset(('id', 'seq', 'at', 'kind'))
+_TRACE_RECEIPT_KEYS = frozenset((
+    'world_id', 'person_id', 'intent_id', 'decision_version', 'time', 'effect'))
 
 
 class ReplayArchiveError(ValueError):
@@ -226,6 +229,31 @@ def _validate_edges(state):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
+def _validate_queue(state):
+    """Validate the common queue node shape consumed by Adjudicator.trace."""
+    queue = state.get('queue')
+    if type(queue) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    counter = state.get('_queue_seq') if '_queue_seq' in state else None
+    if counter is not None and (type(counter) is not int or counter < 0):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    ids = set()
+    sequences = set()
+    for node in queue:
+        if (type(node) is not dict or not _QUEUE_KEYS <= set(node)
+                or type(node['seq']) is not int or node['seq'] < 1
+                or (counter is not None and node['seq'] > counter)
+                or not _nonempty_text(node['id'])
+                or node['id'] != 'q-' + str(node['seq'])
+                or node['id'] in ids or node['seq'] in sequences
+                or type(node['at']) is not int or node['at'] < 0
+                or not _nonempty_text(node['kind'])
+                or ('cause_id' in node and not _nonempty_text(node['cause_id']))):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        ids.add(node['id'])
+        sequences.add(node['seq'])
+
+
 def _validate_public_state(state, persons):
     countries = state.get('countries')
     places = state.get('places')
@@ -302,20 +330,20 @@ def _validate_military_state(state):
     """Validate the military projection used by WorldStore observation reads."""
     config = state['_config']
     declared = config.get('military')
-    if declared is not None and type(declared) is not dict:
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     supplied_present = 'military' in state
     supplied = state.get('military')
-    if supplied_present and supplied is None:
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if declared is None and supplied_present:
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if declared is not None and not supplied_present:
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if not supplied_present:
+    if declared is None:
+        if supplied_present:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         return
+    if type(declared) is not dict or not supplied_present or supplied is None:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     if type(supplied) is not dict or not {
             'version', 'rules', 'control', 'armies', 'records'} <= set(supplied):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if (type(supplied['version']) is not str
+            or supplied['version'] != declared.get('version')
+            or supplied['rules'] != declared):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     rules = supplied['rules']
     if (type(rules) is not dict or type(rules.get('version')) is not str
@@ -433,6 +461,8 @@ def _validate_route_state(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     if any(type(state[key]) is not dict for key in ('_observations', '_messages')):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if 'queue' in state:
+        _validate_queue(state)
     person_ids = _validate_persons(state['persons'])
     _validate_public_state(state, state['persons'])
     _validate_events(state['events'])
@@ -483,22 +513,50 @@ def _validate_trace_decision(raw):
         decision = _strict_json(raw)
     except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
-    if (type(decision) is not dict or not _TRACE_DECISION_KEYS <= set(decision)
+    if (type(decision) is not dict or set(decision) != _TRACE_DECISION_KEYS
             or not _nonempty_text(decision['world_id'])
             or type(decision['base_revision']) is not int
             or decision['base_revision'] < 1
             or not _nonempty_text(decision['reason'])
+            or len(decision['reason']) > 8000
             or not _nonempty_text(decision['goal'])
+            or len(decision['goal']) > 8000
             or type(decision['costs']) is not list
+            or len(decision['costs']) > 8
             or type(decision['benefits']) is not list
+            or len(decision['benefits']) > 8
             or type(decision['effects']) is not list
+            or not 1 <= len(decision['effects']) <= 8
             or any(type(effect) is not dict for effect in decision['effects'])):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     if decision['ruling'] not in ('大失败', '失败', '成功', '大成功'):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if any(not _nonempty_text(text) for text in decision['costs'] + decision['benefits']):
+    if any(not _nonempty_text(text) or len(text) > 8000
+           for text in decision['costs'] + decision['benefits']):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
     return decision
+
+
+def _validate_trace_receipt(raw, world_id, intent_id, person_id, *, require_effect):
+    try:
+        receipt = _strict_json(raw)
+    except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
+    if (type(receipt) is not dict or not _TRACE_RECEIPT_KEYS <= set(receipt)
+            or receipt['world_id'] != world_id
+            or receipt['person_id'] != person_id
+            or receipt['intent_id'] != intent_id
+            or type(receipt['decision_version']) is not int
+            or receipt['decision_version'] < 1
+            or type(receipt['time']) is not int or receipt['time'] < 0
+            or type(receipt['effect']) is not dict):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if require_effect:
+        effects = receipt['effect'].get('effects')
+        if (type(effects) is not list or not 1 <= len(effects) <= 8
+                or any(type(effect) is not dict for effect in effects)):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    return receipt
 
 
 def _validate_trace_tables(db, states, world_id):
@@ -517,12 +575,20 @@ def _validate_trace_tables(db, states, world_id):
         sequence: {person['id'] for person in state['persons']}
         for sequence, state in states}
     max_revision = states[-1][0]
+    intent_rows = {}
+    for intent_id, person_id, payload, raw_receipt in db.execute(
+            'SELECT id,person,payload,receipt FROM intents'):
+        if not _nonempty_text(intent_id) or intent_id in intent_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        intent_rows[intent_id] = (person_id, payload, raw_receipt)
+
     proposal_rows = {}
     for intent_id, row_world, person_id, text in db.execute(
             'SELECT intent_id,world_id,person_id,text FROM dm_proposals'):
         if (not _nonempty_text(intent_id) or intent_id in proposal_rows
                 or row_world != world_id or not _nonempty_text(person_id)
-                or not _nonempty_text(text)):
+                or not _nonempty_text(text) or intent_id not in intent_rows
+                or intent_rows[intent_id][0] != person_id):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         proposal_rows[intent_id] = (person_id, text)
 
@@ -531,7 +597,7 @@ def _validate_trace_tables(db, states, world_id):
             'SELECT intent_id,version,data FROM dm_decisions'):
         key = (intent_id, version)
         if (not _nonempty_text(intent_id) or type(version) is not int or version < 1
-                or key in decision_rows):
+                or key in decision_rows or intent_id not in proposal_rows):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         decision = _validate_trace_decision(raw)
         if decision['world_id'] != world_id:
@@ -547,9 +613,16 @@ def _validate_trace_tables(db, states, world_id):
                 or (kind == 'proposal' and version != 0)
                 or (kind in ('decision', 'commit') and version < 1)
                 or type(visible_from) is not int or not 1 <= visible_from <= max_revision
-                or key in timeline_rows):
+                or key in timeline_rows or intent_id not in intent_rows):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         timeline_rows[key] = visible_from
+
+    for intent_id in proposal_rows:
+        if (intent_id, 'proposal', 0) not in timeline_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for intent_id, version in decision_rows:
+        if (intent_id, 'decision', version) not in timeline_rows:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
     for (intent_id, kind, version), visible_from in timeline_rows.items():
         if kind == 'proposal':
@@ -562,39 +635,28 @@ def _validate_trace_tables(db, states, world_id):
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         elif kind == 'decision' and (intent_id, version) not in decision_rows:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        elif kind == 'commit' and intent_id not in proposal_rows:
+        elif kind == 'commit' and (
+                intent_id not in proposal_rows
+                or (intent_id, version) not in decision_rows):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
-    for (intent_id, version) in decision_rows:
-        if (intent_id, 'decision', version) not in timeline_rows:
-            continue
-        if intent_id not in proposal_rows:
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    decoded_receipts = {}
+    for intent_id, (person_id, _payload, raw_receipt) in intent_rows.items():
+        if intent_id in proposal_rows and raw_receipt is not None:
+            decoded_receipts[intent_id] = _validate_trace_receipt(
+                raw_receipt, world_id, intent_id, person_id,
+                require_effect=intent_id in proposal_rows)
 
-    intent_rows = {
-        row[0]: row for row in db.execute(
-            'SELECT id,person,payload,receipt FROM intents')}
-    for intent_id, (person_id, _text) in proposal_rows.items():
-        row = intent_rows.get(intent_id)
-        if row is None or row[1] != person_id or row[3] is None:
-            continue
-        try:
-            decoded = _strict_json(row[3])
-        except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE') from None
-        if type(decoded) is not dict:
+    for intent_id in proposal_rows:
+        commits = [key for key in timeline_rows
+                   if key[0] == intent_id and key[1] == 'commit']
+        if len(commits) > 1:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        if any(key in decoded and not _nonempty_text(decoded[key])
-               for key in ('world_id', 'person_id', 'intent_id')):
+        receipt = decoded_receipts.get(intent_id)
+        if receipt is not None and not commits:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        if 'time' in decoded and (type(decoded['time']) is not int or decoded['time'] < 0):
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        effect = decoded.get('effect')
-        if effect is not None and type(effect) is not dict:
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        if type(effect) is dict and 'effects' in effect:
-            if (type(effect['effects']) is not list
-                    or any(type(item) is not dict for item in effect['effects'])):
+        if commits:
+            if receipt is None or receipt['decision_version'] != commits[0][2]:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 

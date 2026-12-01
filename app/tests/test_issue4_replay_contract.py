@@ -394,6 +394,199 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
             make_replay_server(**self.fixture.kwargs())
 
+    def test_committed_trace_receipts_require_effect_and_exact_identity_before_ready(self):
+        from app.replay import make_replay_server
+        decision = {
+            'world_id': self.fixture.world_id, 'base_revision': 1,
+            'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+            'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+        }
+
+        def install(receipt):
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                           ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+                db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                    ('intent-1', 'proposal', 0, 1),
+                    ('intent-1', 'decision', 1, 1),
+                    ('intent-1', 'commit', 1, 1)))
+                db.commit()
+            self.fixture._write_manifest()
+
+        cases = (
+            ('missing effect', lambda receipt: receipt.pop('effect')),
+            ('missing identity', lambda receipt: receipt.pop('person_id')),
+        )
+        for label, mutate in cases:
+            with self.subTest(case=label):
+                self.fixture = Issue4ArchiveFixture(self)
+                receipt = {
+                    'world_id': self.fixture.world_id,
+                    'person_id': 'person-1', 'intent_id': 'intent-1',
+                    'decision_version': 1, 'time': 0,
+                    'effect': {'effects': [{'action': 'wait'}]},
+                }
+                mutate(receipt)
+                install(receipt)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+    def test_every_queue_entry_requires_trace_consumable_shape_before_ready(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('null queue entry', [None]),
+            ('empty queue entry', [{}]),
+            ('missing queue kind', [{'id': 'q-1', 'seq': 1, 'at': 0}]),
+        )
+        for legacy in (False, True):
+            for label, queue in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(
+                        lambda state, queue=queue: state.update(queue=queue),
+                        legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
+    def test_durable_dm_rows_require_connected_intents_and_timeline_before_ready(self):
+        from app.replay import make_replay_server
+
+        def decision_for_fixture():
+            return {
+                'world_id': self.fixture.world_id, 'base_revision': 1,
+                'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+                'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+            }
+
+        def install(case):
+            decision = decision_for_fixture()
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                if case != 'missing intent':
+                    db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                               ('intent-1', 'person-1', '{}', None))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                if case != 'missing proposal timeline':
+                    db.execute('INSERT INTO dm_timeline VALUES (?,?,?,?)',
+                               ('intent-1', 'proposal', 0, 1))
+                if case == 'missing decision timeline':
+                    db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                               ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+                db.commit()
+            self.fixture._write_manifest()
+
+        cases = ('missing intent', 'missing proposal timeline', 'missing decision timeline')
+        for label in cases:
+            with self.subTest(case=label):
+                self.fixture = Issue4ArchiveFixture(self)
+                install(label)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+        with self.subTest(case='decision without proposal'):
+            self.fixture = Issue4ArchiveFixture(self)
+            decision = decision_for_fixture()
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', None))
+                db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                           ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+                db.execute('INSERT INTO dm_timeline VALUES (?,?,?,?)',
+                           ('intent-1', 'decision', 1, 1))
+                db.commit()
+            self.fixture._write_manifest()
+            with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                make_replay_server(**self.fixture.kwargs())
+
+    def test_trace_decisions_match_record_cardinalities_and_item_shapes(self):
+        from app.replay import make_replay_server
+
+        def install(decision):
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', None))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                           ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+                db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                    ('intent-1', 'proposal', 0, 1), ('intent-1', 'decision', 1, 1)))
+                db.commit()
+            self.fixture._write_manifest()
+
+        cases = (
+            ('empty effects', lambda decision: decision.update(effects=[])),
+            ('nine costs', lambda decision: decision.update(costs=['费用'] * 9)),
+            ('nine benefits', lambda decision: decision.update(benefits=['收益'] * 9)),
+            ('non-object effect', lambda decision: decision.update(effects=[None])),
+            ('extra decision field', lambda decision: decision.update(extra='不属于producer字段')),
+        )
+        for label, mutate in cases:
+            with self.subTest(case=label):
+                self.fixture = Issue4ArchiveFixture(self)
+                decision = {
+                    'world_id': self.fixture.world_id, 'base_revision': 1,
+                    'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+                    'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+                }
+                mutate(decision)
+                install(decision)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+    def test_military_state_mirrors_config_rules_and_version_before_ready(self):
+        from app.replay import make_replay_server
+        declaration = {
+            'version': 'p08-standing-armies-v1',
+            'assumptions': '合成军事规则',
+            'armies': [{
+                'id': 'army-1', 'name': '测试军', 'country_id': 'country-1',
+                'location': 'place-1', 'strength': 10, 'grain': 0,
+            }],
+        }
+
+        def add_military(state, contradiction):
+            state['_config']['military'] = declaration
+            state['military'] = {
+                'version': declaration['version'],
+                'rules': dict(declaration),
+                'control': {'place-1': 'country-1'},
+                'armies': [{**declaration['armies'][0], 'stance': 'field', 'journey': None}],
+                'records': [],
+            }
+            if contradiction == 'version':
+                state['military']['version'] = 'p08-contradictory-version'
+            elif contradiction == 'rules':
+                state['military']['rules']['assumptions'] = '矛盾规则镜像'
+
+        for legacy in (False, True):
+            for contradiction in ('version', 'rules'):
+                with self.subTest(legacy=legacy, contradiction=contradiction):
+                    self._rewrite_fixture_states(
+                        lambda state, contradiction=contradiction: add_military(state, contradiction),
+                        legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
     def test_auxiliary_observation_state_refuses_missing_config_and_military(self):
         from app.replay import make_replay_server
         cases = (
