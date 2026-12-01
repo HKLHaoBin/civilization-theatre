@@ -148,6 +148,33 @@ def _validate_person_observe_fields(person):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
+def _validate_persons(persons):
+    person_ids = set()
+    if type(persons) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for person in persons:
+        if (type(person) is not dict or type(person.get('id')) is not str
+                or not person['id'] or person['id'] in person_ids):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        _validate_person_observe_fields(person)
+        _validate_card(person)
+        person_ids.add(person['id'])
+    return person_ids
+
+
+def _validate_private_state(state, person_ids):
+    # Replay observation calls .items() and .get() on message entries; all
+    # private observation entries must therefore be JSON objects before startup.
+    for key in ('_observations', '_messages'):
+        records = state.get(key)
+        if type(records) is not dict or set(records) != person_ids:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        for entries in records.values():
+            if (type(entries) is not list
+                    or any(type(entry) is not dict for entry in entries)):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_state(state, sequence, world_id):
     if type(state) is not dict or not _REQUIRED_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -165,20 +192,8 @@ def _validate_state(state, sequence, world_id):
     for key in ('ledger', 'pathology', '_observations', '_messages'):
         if type(state[key]) is not dict:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    person_ids = set()
-    for person in state['persons']:
-        if (type(person) is not dict or type(person.get('id')) is not str
-                or not person['id'] or person['id'] in person_ids):
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        _validate_person_observe_fields(person)
-        person_ids.add(person['id'])
-        _validate_card(person)
-    if set(state['_observations']) != person_ids or set(state['_messages']) != person_ids:
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if any(type(value) is not list for value in state['_observations'].values()):
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    if any(type(value) is not list for value in state['_messages'].values()):
-        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    person_ids = _validate_persons(state['persons'])
+    _validate_private_state(state, person_ids)
     place_ids = set()
     for place in state['places']:
         if type(place) is not dict or type(place.get('id')) is not str or not place['id']:
@@ -197,8 +212,8 @@ def _validate_legacy_state(state, sequence, world_id):
     persons = state.get('persons')
     if type(persons) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    for person in persons:
-        _validate_person_observe_fields(person)
+    person_ids = _validate_persons(persons)
+    _validate_private_state(state, person_ids)
 
 
 def _validate_database(path, world_id, *, strict, immutable=False):

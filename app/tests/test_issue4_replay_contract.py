@@ -206,6 +206,24 @@ class ReplayAdmissionContractTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Issue4ArchiveFixture(self)
 
+    def _rewrite_fixture_states(self, mutate, *, legacy=False):
+        for suffix in ('-wal', '-shm', '-journal'):
+            path = Path(str(self.fixture.db) + suffix)
+            if path.exists() or path.is_symlink():
+                path.unlink()
+        if self.fixture.db.exists():
+            self.fixture.db.unlink()
+        self.fixture._write_database()
+        with closing(sqlite3.connect(self.fixture.db)) as db:
+            rows = db.execute('SELECT seq,state FROM snapshots').fetchall()
+            for sequence, raw in rows:
+                state = json.loads(raw)
+                mutate(state)
+                db.execute('UPDATE snapshots SET state=? WHERE seq=?',
+                           (json.dumps(state, ensure_ascii=False, sort_keys=True), sequence))
+            db.commit()
+        self.fixture._write_manifest(legacy=legacy)
+
     def test_invalid_and_incompatible_archives_refuse_before_service(self):
         from app.replay import make_replay_server
         original = json.loads(self.fixture.manifest.read_text(encoding='utf-8'))
@@ -238,7 +256,7 @@ class ReplayAdmissionContractTests(unittest.TestCase):
 
     def test_strict_archive_requires_every_observe_person_field_before_startup(self):
         from app.replay import make_replay_server
-        for field in ('name', 'country_id', 'office', 'location'):
+        for field in ('id', 'name', 'country_id', 'office', 'location', 'card'):
             with self.subTest(field=field):
                 for suffix in ('-wal', '-shm', '-journal'):
                     path = Path(str(self.fixture.db) + suffix)
@@ -261,7 +279,7 @@ class ReplayAdmissionContractTests(unittest.TestCase):
 
     def test_legacy_archive_requires_every_observe_person_field_before_startup(self):
         from app.replay import make_replay_server
-        for field in ('name', 'country_id', 'office', 'location'):
+        for field in ('id', 'name', 'country_id', 'office', 'location', 'card'):
             with self.subTest(field=field):
                 for suffix in ('-wal', '-shm', '-journal'):
                     path = Path(str(self.fixture.db) + suffix)
@@ -281,6 +299,32 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                 self.fixture._write_manifest(legacy=True)
                 with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                     make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archive_require_private_maps_before_startup(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('_messages root', lambda state: state.pop('_messages')),
+            ('_observations root', lambda state: state.pop('_observations')),
+            ('_messages person', lambda state: state['_messages'].pop('person-1')),
+            ('_observations person', lambda state: state['_observations'].pop('person-1')),
+        )
+        for legacy in (False, True):
+            for label, mutate in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(mutate, legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archive_reject_malformed_private_entries_before_startup(self):
+        from app.replay import make_replay_server
+        for legacy in (False, True):
+            for key in ('_messages', '_observations'):
+                with self.subTest(legacy=legacy, key=key):
+                    self._rewrite_fixture_states(
+                        lambda state, key=key: state[key].update({'person-1': [['bad']]}),
+                        legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
 
     def test_literal_module_dispatch_help_and_valid_startup_shutdown(self):
         command = [sys.executable, '-B', '-m', 'app.replay',

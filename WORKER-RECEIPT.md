@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R3
+
+- Stage: `i4-fix-r3-20261201`; child session: `local-4fcbda38b39c091ca69239788139c2c0ab94112ae2f210b9898dd9407aa2628f`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `e58958e571b57953c82be310f124a5287adab589`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive schema/deep-structure gaps: strict and legacy admission now require every `WorldStore.observe()` person field (`id`, `name`, `country_id`, `office`, `location`, and `card`) plus exact per-person `_messages`/`_observations` maps; every private entry must be a JSON object before readiness, so replay `.items()`/`.get()` consumers cannot receive malformed list entries.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for missing person fields, missing private maps, and malformed private entries across strict and legacy manifests.
+- Preserved manifest digest attestation, WAL/SHM/journal immutability, strict refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: Issue #4 contract 14/14, server contract 10/10, web assets 2/2, frontend blank-card regression 1/1; `py_compile`, Node syntax checks, and `git diff --check` all exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/tests delivery commit and exact remote/PR readback are recorded in the receipt follow-up after push. Review remains `not-started`; no self-review or merge was performed.
+
 # Issue #4 constrained fix/re-review R2
 
 - Stage: `i4-fix-r2-20261201`; child session: `local-c17ec375df69aaaf0b3cd84e470da4157cb2f2368a7473a43a497d0187be530d`.
