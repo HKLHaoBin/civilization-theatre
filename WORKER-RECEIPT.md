@@ -8,7 +8,11 @@
 - Permitted static checks passed: `py_compile` for replay/archive/replay/server/world/adjudicator and the Issue #4 contract test, Node syntax checks for `app/web/app.js` and `app/web/settings.js`, and `git diff --check`.
 - Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched. Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
-- Source/tests/receipt commit, push, PR update comment, exact remote head, and PR readback will be recorded in the verified delivery follow-up below.
+- Source/tests/receipt delivery commit: `790437fa017e88e521829184bbc34420a146209f`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt entry for R15.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact remote head `790437fa017e88e521829184bbc34420a146209f`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7327212276`; the exact R15 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `790437fa017e88e521829184bbc34420a146209f`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
 
 # Issue #4 constrained fix/re-review R14
 
