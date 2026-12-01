@@ -8,7 +8,10 @@
 - Added focused fake/redacted regressions in `app/tests/test_issue4_replay_contract.py` and `app/tests/test_issue4_frontend.mjs`; the existing server contract double now supplies the required public card base revision.
 - Current local checks: Issue #4 contract 10/10, server contract 10/10, web assets 2/2, and frontend blank-card fake-DOM regression 1/1. `py_compile`, Node syntax checks, and `git diff --check` exit 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
-- Source/receipt commit and exact remote head are pending the authorized commit, push, PR update, and readback. Review remains `not-started`; no self-review or merge was performed.
+- Source/tests/receipt delivery commit: `1b2f92dac0a89c436d1f43c5a8c81187f61b0983`; `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head after push.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `1b2f92dac0a89c436d1f43c5a8c81187f61b0983`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7304321009`; the exact body was read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
 
 # Issue #4 implementation R1
 
