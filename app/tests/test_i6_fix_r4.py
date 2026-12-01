@@ -1,5 +1,4 @@
 import copy
-import hashlib
 import json
 import sqlite3
 import tempfile
@@ -13,7 +12,7 @@ from unittest.mock import patch
 from app.adjudication import Adjudicator, _public_trace_effects
 from app.coordinator_scheduler import DOMAIN_ACTIONS, effect_or_reject
 from app.crisis import crisis_digest
-from app.scenario import validate_scenario
+from app.scenario import source_digest, validate_scenario
 from app.server import Coordinator
 from app.world import DomainActionError, WorldError, WorldStore
 
@@ -80,8 +79,7 @@ class I6FixR4Tests(unittest.TestCase):
             source = DATA / 'scenarios' / 'iron-4.json'
             scenario = root / 'scenario.json'
             legacy = json.loads(source.read_text(encoding='utf-8'))
-            legacy['geography_sha256'] = hashlib.sha256(
-                (DATA / 'geography.json').read_bytes()).hexdigest()
+            legacy['geography_sha256'] = source_digest((DATA / 'geography.json').read_bytes())
             scenario.write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
             world = WorldStore(root / 'world.sqlite', scenario_path=scenario)
             world.initialize()

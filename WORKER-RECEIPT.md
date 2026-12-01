@@ -1236,3 +1236,38 @@ R9 source delivery readback
 - `gh pr view 16 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`, state `OPEN`, base `main` / `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` / `c815311b5b19fa11d2a3a37f39383355f54b9419`.
 - This receipt-only follow-up records the verified source delivery; it makes no source/test/data change after the passing focused checks. The final receipt commit, remote head, PR delivery note, and exact PR URL are read back separately before writing `.worker-stage-i2-fix-r9.json`.
 - Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
+
+Issue #2 post-integration digest contract fix — R10
+
+Stage and preserved candidate
+- Relay stage: `i2-fix-r10-20261201`.
+- Child session: `local-cd3ef1b1303bc7d40d3163114d818fafdd80609b2d8ff5b419b3fd3d169ba4c1`.
+- Worktree/branch: `D:/Dev/src/civilization-theatre-workers/i2`, `issue/i2`.
+- Exact entry local and remote head: `a2beb039a8597d0bbb5bd0731ff7014a0983ccb1`.
+- Integrated base remains `47b8ee987a2fc788ab244c877631e4e718e9869c`; its ancestry was verified locally and PR #16 still reports it as the `main` base.
+- Read the complete receipt and `C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-review-findings-r10.md` before editing.
+- Preserved the existing linked worktree, complete I1/I2/I3/I5/I6/I7 receipt history, integrated contracts, and all pre-existing untracked worker/acceptance artifacts. No reset, clean, stash, rebase, merge, force-push, history rewrite, or unrelated deletion was performed.
+
+Constrained fix and regression coverage
+- Updated the direct I5 synthetic scenario builders in `app/tests/test_issue5_cross_chain_v1.py` and the direct I6 synthetic scenario builders in `app/tests/test_i6_fix_r4.py` and `app/tests/test_i6_fix_r5.py` to use the canonical-LF `app.scenario.source_digest` contract.
+- Added `CrossChainTests.test_world_initialization_uses_canonical_geography_digest_for_lf_and_crlf`, which initializes the same I5 scenario against temporary LF and CRLF geography sources, asserts equal canonical digests, and proves both worlds initialize successfully.
+- Kept `WorldStore.initialize()` as the sole strict source-drift authority. No raw-byte alternate digest, SOURCE_DRIFT bypass, arbitrary accepted digest, production compatibility path, or unrelated production change was added.
+- Preserved all I2/I3 and integrated I5/I6/I7 source/test contracts, receipt history, and untracked artifacts.
+
+R10 permitted checks and exits
+- Entry control: the two selected I5 initialization selectors exited 1 with 2 `SOURCE_DRIFT` errors; the selected I6 R4/R5 selectors exited 1 with 4 `SOURCE_DRIFT` errors before the fix.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_issue5_cross_chain_v1.CrossChainTests.test_world_initialization_uses_canonical_geography_digest_for_lf_and_crlf` — exit 0; 1 LF/CRLF initialization regression passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_issue5_cross_chain_v1` — exit 0; 5 I5 tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_i6_fix_r4 app.tests.test_i6_fix_r5 app.tests.test_crisis.CrisisTests.test_fresh_four_five_six_country_crisis_worlds_initialize` — exit 0; 6 I6/initialization tests passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v app.tests.test_i2_cold_import.I2ColdImportTests.test_canonical_source_digest_accepts_checkout_line_endings_only app.tests.test_i2_cold_import.I2ColdImportTests.test_source_validation_is_strict_before_digest_and_lone_cr_is_source_drift` — exit 0; 2 canonicalization/source-drift regressions passed.
+- `TMPDIR='C:/Users/We3q/AppData/Local/hermes/cache/scratch' PYTHONDONTWRITEBYTECODE=1 python3 -B -m py_compile app/world.py app/scenario.py app/material_chain.py app/tests/test_issue5_cross_chain_v1.py app/tests/test_i6_fix_r4.py app/tests/test_i6_fix_r5.py app/tests/test_crisis.py app/tests/test_i2_cold_import.py` — exit 0.
+- `git diff --check` — exit 0.
+- No credential, live/paid provider, model, browser, device, external database, CI, release, merge, approval, or self-review operation was performed or claimed. Git/GitHub transport is limited to the explicitly requested branch/PR delivery and readback.
+
+Intended source/tests/receipt delivery
+- `app/tests/test_issue5_cross_chain_v1.py`
+- `app/tests/test_i6_fix_r4.py`
+- `app/tests/test_i6_fix_r5.py`
+- `WORKER-RECEIPT.md`
+- Source delivery commit, exact remote head, PR update URL, and final receipt follow-up readback are recorded only after the authorized commit/push and exact GitHub readback; no unverified SHA or URL is written here.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
