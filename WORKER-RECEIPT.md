@@ -14,6 +14,9 @@
 - A broader pre-existing actor activation regression attempt was not accepted as Issue #4 evidence: it stopped at `EXECUTION_STORAGE_BUSY` during `open_or_recover_window` before the target assertion. No source change was made for that unrelated storage-budget failure.
 - The frozen `app.tests.test_readonly_replay` evidence fixture is absent from this clean checkout (`evidence/p11-readonly-replay-v1`); that old fixture suite was not altered or claimed as passed.
 - Real browser navigation/request/DOM witness and product acceptance were not authorized and remain explicitly unverified. Live model/provider, credential, device, release, and CI acceptance were not run.
+- Source/tests/docs delivery push readback: `git ls-remote origin refs/heads/issue/i4-r1` returned `f2a1f9fe24b7b6eeea0df223d8a9843df87008ee`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, base `main` at `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` at `f2a1f9fe24b7b6eeea0df223d8a9843df87008ee`, state `OPEN`, closing reference `#4`.
+- Review remains `not-started`; no self-review, independent review, merge, CI, release, device, live provider, account, billing, or real browser/product acceptance was performed.
 
 
 # Issue #7 worker receipt
