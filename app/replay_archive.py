@@ -432,24 +432,37 @@ def _validate_crisis_state(state, person_ids):
         record['id'] for record in crisis.get('commands', [])
         if type(record) is dict and _nonempty_text(record.get('id'))
     }
-    response_ids = {
-        record['id'] for record in crisis.get('responses', [])
-        if type(record) is dict and _nonempty_text(record.get('id'))
-    }
+    response_records = crisis.get('responses')
+    if type(response_records) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    responses = {}
+    for response in response_records:
+        response_id = response.get('id') if type(response) is dict else None
+        message_id = response.get('message_id') if type(response) is dict else None
+        if (type(response) is not dict
+                or not _nonempty_text(response_id)
+                or response_id in responses
+                or not _nonempty_text(message_id)
+                or message_id not in messages):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        responses[response_id] = response
     for message in messages.values():
         if (message['command_id'] is not None
                 and message['command_id'] not in command_ids):
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        if (message['response_id'] is not None
-                and message['response_id'] not in response_ids):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
     private_by_crisis = {}
     for owner, entries in state['_messages'].items():
         for entry in entries:
-            if 'crisis_message_id' not in entry:
+            if 'crisis_message_id' in entry:
+                reference = entry['crisis_message_id']
+            elif entry.get('id') in messages:
+                # Crisis identity is carried by the private row id as well as
+                # the optional tag. Never let an untagged scheduled/sent row
+                # masquerade as a delivered message.
+                reference = entry['id']
+            else:
                 continue
-            reference = entry['crisis_message_id']
             if type(reference) is not str or not reference or reference not in messages:
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             message = messages[reference]
@@ -466,8 +479,22 @@ def _validate_crisis_state(state, person_ids):
                 raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
             private_by_crisis[reference] = entry
 
+    for response_id, response in responses.items():
+        message = messages[response['message_id']]
+        if (message['status'] != 'responded'
+                or message['response_id'] != response_id):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
     for message_id, message in messages.items():
         status = message['status']
+        response_id = message['response_id']
+        if status == 'responded':
+            if (not _nonempty_text(response_id)
+                    or response_id not in responses
+                    or responses[response_id]['message_id'] != message_id):
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        elif response_id is not None:
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         if status in ('scheduled', 'sent'):
             if (message['delivered_at'] is not None
                     or message['decision_due_at'] is not None):

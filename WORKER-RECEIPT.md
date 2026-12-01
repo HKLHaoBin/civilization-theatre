@@ -1,3 +1,14 @@
+# Issue #4 constrained fix/re-review R10
+
+- Stage: `i4-fix-r10-20261202`; child session: `local-f13132c3e90e1f99048ff7664cb37f9322f981aad9db424edcc606b1a5fed93d`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `bddb5466539aee00c3ddb089b3f259ea6699e668`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied crisis inverse/status gaps in `app/replay_archive.py`: private rows whose identity matches a crisis message are validated even without `crisis_message_id`, so scheduled/sent crisis rows cannot be admitted as delivered; response records are joined to their message, responded messages require the matching non-null response, and non-responded messages cannot reference responses.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for untagged scheduled/sent private rows, missing and mislinked responded responses, and delivered messages referencing a response. Existing valid delivered inverse coverage remains readable.
+- Preserved all prior replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the focused crisis admission test passed 1/1; `app.tests.test_issue4_replay_contract` passed 35 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt. Source delivery and exact remote/PR readback are recorded below after push.
+
 # Issue #4 constrained fix/re-review R9
 
 - Stage: `i4-fix-r9-20261202`; child session: `local-69744bfc62548affe21fd971c48b8fa8e0af6853477084ea968dc8aaa3fd2090`.

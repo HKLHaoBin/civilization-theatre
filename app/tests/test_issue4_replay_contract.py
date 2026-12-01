@@ -941,7 +941,8 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                     'id': message['id'], 'time': 0, 'from': 'person-1',
                     'text': 'redacted crisis text', 'crisis_message_id': message['id'],
                 })
-            responses = [{'id': 'response-1'}] if status == 'responded' else []
+            responses = ([{'id': 'response-1', 'message_id': message['id']}]
+                         if status == 'responded' else [])
             state.update(
                 _crisis=crisis_ledger([message], responses),
                 _crisis_payloads={'crisis-message-1': 'redacted crisis text'})
@@ -965,6 +966,30 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                 lambda state: configure(state, 'delivered', True))
             server = make_replay_server(**self.fixture.kwargs())
             server.server_close()
+
+        extra_cases = (
+            ('untagged scheduled private row', 'scheduled', True,
+             lambda state: state['_messages']['person-2'][0].pop('crisis_message_id')),
+            ('untagged sent private row', 'sent', True,
+             lambda state: state['_messages']['person-2'][0].pop('crisis_message_id')),
+            ('responded message without response id', 'responded', True,
+             lambda state: state['_crisis']['messages'][0].update(response_id=None)),
+            ('responded message linked to another response', 'responded', True,
+             lambda state: state['_crisis']['responses'][0].update(
+                 message_id='crisis-message-other')),
+            ('delivered message references a response', 'delivered', True,
+             lambda state: (
+                 state['_crisis']['messages'][0].update(response_id='response-1'),
+                 state['_crisis']['responses'].append({
+                     'id': 'response-1', 'message_id': 'crisis-message-1'}))),
+        )
+        for label, status, with_private, mutate in extra_cases:
+            with self.subTest(case=label):
+                self._rewrite_fixture_states(
+                    lambda state, status=status, with_private=with_private, mutate=mutate:
+                    (configure(state, status, with_private), mutate(state)))
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
 
     def test_auxiliary_observation_state_refuses_missing_config_and_military(self):
         from app.replay import make_replay_server
