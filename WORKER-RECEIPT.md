@@ -1271,3 +1271,14 @@ Intended source/tests/receipt delivery
 - `WORKER-RECEIPT.md`
 - Source delivery commit, exact remote head, PR update URL, and final receipt follow-up readback are recorded only after the authorized commit/push and exact GitHub readback; no unverified SHA or URL is written here.
 - Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
+
+R10 source delivery readback
+- Source/tests/receipt delivery commit: `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`; its parent is the exact supplied entry head `a2beb039a8597d0bbb5bd0731ff7014a0983ccb1`.
+- The committed name/status list contains only the four intended files above, all modified rather than deleted; all pre-existing untracked worker/acceptance artifacts remain outside the commit.
+- `git push origin issue/i2` — exit 0; remote advanced `a2beb03..6901d32`.
+- `git ls-remote origin refs/heads/issue/i2` — exit 0; exact source-delivery head read back as `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`.
+- `gh pr comment 16 --repo HKLHaoBin/civilization-theatre --body-file C:/Users/We3q/AppData/Local/hermes/cache/scratch/pr16-r10-comment.md` — exit 0; R10 delivery comment URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16#issuecomment-7300671542`.
+- `gh api repos/HKLHaoBin/civilization-theatre/issues/comments/7300671542` — exit 0; exact R10 comment body and URL were read back.
+- `gh pr view 16 --repo HKLHaoBin/civilization-theatre --json url,state,baseRefName,baseRefOid,headRefName,headRefOid` — exit 0; PR URL `https://github.com/HKLHaoBin/civilization-theatre/pull/16`, state `OPEN`, base `main` / `47b8ee987a2fc788ab244c877631e4e718e9869c`, head `issue/i2` / `6901d32f8b89ddb75c7574ddc8bece6eaf1320f0`.
+- This receipt-only follow-up records the verified source delivery. Its final receipt commit and exact remote head are read back separately before writing `.worker-stage-i2-fix-r10.json`.
+- Review remains `not-started`; no self-review, independent review, approval, merge, CI, release, device, browser, live provider, or model acceptance was performed or claimed.
