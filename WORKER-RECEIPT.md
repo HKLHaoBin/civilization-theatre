@@ -9,7 +9,11 @@
 - The candidate diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
 - Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
-- Source/tests/receipt delivery commit, exact remote head, PR update/readback, and final receipt follow-up will be recorded after delivery verification; no receipt values are fabricated.
+- Source/tests/receipt delivery commit: `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R13 source stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7324483181`; the exact R13 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `dedd69a9e4d4b55b1e06b4ffeb2dc3f07a38b546`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit, exact remote head, and final PR readback will be verified before the completion relay is written; review remains `not-started` and no merge was performed.
 
 # Issue #4 constrained fix/re-review R12
 
