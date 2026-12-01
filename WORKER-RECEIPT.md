@@ -9,6 +9,11 @@
 - Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 24 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend card-validation regression exit 0; 3 checks passed. Node syntax, `py_compile`, and `git diff --check` exited 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
 - Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/web/app.js`, `app/tests/test_issue4_replay_contract.py`, `app/tests/test_issue4_frontend.mjs`, and this receipt. Source delivery and PR readback are recorded below after push; review remains `not-started`.
+- Source/tests/receipt delivery commit: `b3354f1e006341a29c4dc532a5eb562b2f02f37c`; it contains only the five intended files above.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `b3354f1e006341a29c4dc532a5eb562b2f02f37c`.
+- PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `b3354f1e006341a29c4dc532a5eb562b2f02f37c`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7312141995`; the exact body and URL were read back through the GitHub API.
+- This receipt follow-up is documentation-only after the verified source push and PR update. Its final receipt commit and exact remote head will be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
 
 # Issue #4 constrained fix/re-review R5
 
