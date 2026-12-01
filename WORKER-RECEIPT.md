@@ -12,7 +12,10 @@
 - `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `149b5d6d0d332090f196bd5af3ec049a6476103a`.
 - PR delivery readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `149b5d6d0d332090f196bd5af3ec049a6476103a`.
 - PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7317660106`; the exact delivery body and URL were read back through the GitHub API.
-- This receipt follow-up is documentation-only after the verified source push and PR update. Its final receipt commit and exact remote head will be read back separately before the completion relay is written.
+- This receipt follow-up is documentation-only after the verified source push and PR update.
+- Final receipt follow-up commit: `a9581fcbadbae634436d88c88d837bc85045bf1c`; `git push origin issue/i4-r1` exited 0 and `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact final head.
+- Final PR readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `a9581fcbadbae634436d88c88d837bc85045bf1c`.
+- Completion relay `.worker-stage-i4-fix-r8.json` was written only after this verified final remote-head/PR readback; review remains `not-started` and no merge was performed.
 
 # Issue #4 constrained fix/re-review R7
 
