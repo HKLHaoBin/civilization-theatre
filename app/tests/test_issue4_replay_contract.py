@@ -1058,6 +1058,36 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
 
+    def test_strict_and_legacy_archives_reject_arbitrary_size_numbers_before_ready(self):
+        from app.replay import make_replay_server
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                self._rewrite_fixture_states(
+                    lambda state: state['places'][0].update(population=10 ** 1000),
+                    legacy=legacy)
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archives_reject_unknown_topology_place_ids_before_ready(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('unknown neighbor string',
+             lambda state: state['places'][0].update(neighbors=['missing-place'])),
+            ('unknown neighbor object',
+             lambda state: state['places'][0].update(neighbors=[{'to': 'missing-place'}])),
+            ('unknown edge list endpoint',
+             lambda state: state.update(edges=[['place-1', 'missing-place']])),
+            ('unknown edge object endpoint',
+             lambda state: state.update(edges=[{
+                 'from': 'place-1', 'to': 'missing-place'}])),
+        )
+        for legacy in (False, True):
+            for label, mutate in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(mutate, legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
     def test_strict_and_legacy_archive_require_private_maps_before_startup(self):
         from app.replay import make_replay_server
         cases = (

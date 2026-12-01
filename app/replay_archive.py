@@ -201,9 +201,12 @@ def _nonempty_text(value):
 
 
 def _finite_number(value):
-    return (type(value) in (int, float)
-            and not isinstance(value, bool)
-            and math.isfinite(value))
+    if type(value) not in (int, float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _validate_events(events):
@@ -221,7 +224,7 @@ def _validate_events(events):
         event_ids.add(event['id'])
 
 
-def _validate_edges(state):
+def _validate_edges(state, place_ids):
     if 'edges' not in state:
         return
     edges = state['edges']
@@ -235,7 +238,8 @@ def _validate_edges(state):
         else:
             endpoints = ()
         if (len(endpoints) != 2
-                or any(not _nonempty_text(endpoint) for endpoint in endpoints)):
+                or any(not _nonempty_text(endpoint) or endpoint not in place_ids
+                       for endpoint in endpoints)):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
@@ -298,18 +302,25 @@ def _validate_public_state(state, persons):
                 or not _finite_number(place['y'])
                 or type(place['neighbors']) is not list):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-        for neighbor in place['neighbors']:
-            if (_nonempty_text(neighbor)
-                    or (type(neighbor) is dict and _nonempty_text(neighbor.get('to')))):
-                continue
-            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         place_ids.add(place['id'])
+
+    for place in places:
+        for neighbor in place['neighbors']:
+            if type(neighbor) is str:
+                reference = neighbor
+            elif type(neighbor) is dict:
+                reference = neighbor.get('to')
+            else:
+                reference = None
+            if not _nonempty_text(reference) or reference not in place_ids:
+                raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
     for person in persons:
         if person['country_id'] not in country_ids:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
         if person['location'] is not None and person['location'] not in place_ids:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    return place_ids
 
 
 def _validate_place_history(states):
@@ -656,9 +667,9 @@ def _validate_route_state(state):
     if 'queue' in state:
         _validate_queue(state)
     person_ids = _validate_persons(state['persons'])
-    _validate_public_state(state, state['persons'])
+    place_ids = _validate_public_state(state, state['persons'])
     _validate_events(state['events'])
-    _validate_edges(state)
+    _validate_edges(state, place_ids)
     _validate_private_state(state, person_ids)
     return person_ids
 

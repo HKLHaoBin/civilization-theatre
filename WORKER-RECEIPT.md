@@ -1,3 +1,16 @@
+# Issue #4 constrained fix/re-review R12
+
+- Stage: `i4-fix-r12-20261202`; child session: `local-83b0b37543a62e02935e258cb279d855c6ee427d428541c11be9c582cecbc6d9`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `bdb0123c59c021811ea199b60c64795e9ad8a766`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied archive-admission gaps in `app/replay_archive.py`: arbitrary-size JSON integers now fail finite-number validation as stable `INCOMPATIBLE_ARCHIVE` instead of leaking `OverflowError`; every edge endpoint and string/object neighbor reference must belong to the admitted place-ID set before readiness.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for strict and legacy arbitrary-size population values plus unknown neighbor and edge endpoints in both supported topology shapes.
+- Entry control run reproduced the two supplied gaps: `10**1000` leaked `OverflowError`, and unknown neighbor/edge place IDs were admitted.
+- Preserved all previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and no unrelated deletions.
+- Permitted checks: the two focused regression methods passed; `app.tests.test_issue4_replay_contract` passed 38 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit, exact remote head, and PR update/readback will be recorded after the requested push and delivery verification.
+
 # Issue #4 constrained fix/re-review R11
 
 - Stage: `i4-fix-r11-20261202`; child session: `local-cb5f5ced1506bfbfe80d7bcd0c9ad66726c64538047de50cfcf2342feeb20224`.
