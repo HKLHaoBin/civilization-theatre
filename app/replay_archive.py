@@ -32,6 +32,10 @@ _MESSAGE_KEYS = frozenset(('id', 'time', 'from', 'text'))
 _PUBLIC_COUNTRY_KEYS = frozenset(('id', 'name', 'color'))
 _PUBLIC_PLACE_KEYS = frozenset((
     'id', 'name', 'country_id', 'population', 'grain', 'x', 'y', 'neighbors'))
+_ROUTE_STATE_KEYS = frozenset((
+    'time', 'countries', 'places', 'persons', 'events',
+    '_observations', '_messages'))
+_EVENT_KEYS = frozenset(('id', 'time', 'kind', 'text'))
 
 
 class ReplayArchiveError(ValueError):
@@ -178,6 +182,39 @@ def _finite_number(value):
             and math.isfinite(value))
 
 
+def _validate_events(events):
+    if type(events) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    event_ids = set()
+    for event in events:
+        if (type(event) is not dict or not _EVENT_KEYS <= set(event)
+                or not _nonempty_text(event['id'])
+                or event['id'] in event_ids
+                or type(event['time']) is not int or event['time'] < 0
+                or not _nonempty_text(event['kind'])
+                or not _nonempty_text(event['text'])):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        event_ids.add(event['id'])
+
+
+def _validate_edges(state):
+    if 'edges' not in state:
+        return
+    edges = state['edges']
+    if type(edges) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for edge in edges:
+        if type(edge) is list:
+            endpoints = edge if len(edge) == 2 else ()
+        elif type(edge) is dict:
+            endpoints = (edge.get('from'), edge.get('to'))
+        else:
+            endpoints = ()
+        if (len(endpoints) != 2
+                or any(not _nonempty_text(endpoint) for endpoint in endpoints)):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_public_state(state, persons):
     countries = state.get('countries')
     places = state.get('places')
@@ -250,6 +287,24 @@ def _validate_private_state(state, person_ids):
                     raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
+def _validate_route_state(state):
+    """Validate the common state shape consumed by replay read routes."""
+    if type(state) is not dict or not _ROUTE_STATE_KEYS <= set(state):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if type(state['time']) is not int or state['time'] < 0:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(type(state[key]) is not list
+           for key in ('countries', 'places', 'persons', 'events')):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if any(type(state[key]) is not dict for key in ('_observations', '_messages')):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    person_ids = _validate_persons(state['persons'])
+    _validate_public_state(state, state['persons'])
+    _validate_events(state['events'])
+    _validate_edges(state)
+    _validate_private_state(state, person_ids)
+
+
 def _validate_state(state, sequence, world_id):
     if type(state) is not dict or not _REQUIRED_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -267,9 +322,7 @@ def _validate_state(state, sequence, world_id):
     for key in ('ledger', 'pathology', '_observations', '_messages'):
         if type(state[key]) is not dict:
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    person_ids = _validate_persons(state['persons'])
-    _validate_public_state(state, state['persons'])
-    _validate_private_state(state, person_ids)
+    _validate_route_state(state)
 
 
 def _validate_legacy_state(state, sequence, world_id):
@@ -281,9 +334,7 @@ def _validate_legacy_state(state, sequence, world_id):
     persons = state.get('persons')
     if type(persons) is not list:
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
-    person_ids = _validate_persons(persons)
-    _validate_public_state(state, persons)
-    _validate_private_state(state, person_ids)
+    _validate_route_state(state)
 
 
 def _validate_database(path, world_id, *, strict, immutable=False):

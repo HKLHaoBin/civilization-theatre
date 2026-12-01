@@ -330,6 +330,27 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                     make_replay_server(**self.fixture.kwargs())
 
+    def test_shared_route_state_validation_rejects_legacy_missing_time_before_ready(self):
+        from app.replay import make_replay_server
+        self._rewrite_fixture_states(lambda state: state.pop('time'), legacy=True)
+        with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+            make_replay_server(**self.fixture.kwargs())
+
+    def test_strict_and_legacy_archives_reject_malformed_public_rendering_collections(self):
+        from app.replay import make_replay_server
+        cases = (
+            ('null event', lambda state: state.update(events=[None])),
+            ('empty event', lambda state: state.update(events=[{}])),
+            ('null edge', lambda state: state.update(edges=[None])),
+            ('empty edge', lambda state: state.update(edges=[{}])),
+        )
+        for legacy in (False, True):
+            for label, mutate in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(mutate, legacy=legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
     def test_strict_and_legacy_archive_require_private_maps_before_startup(self):
         from app.replay import make_replay_server
         cases = (
