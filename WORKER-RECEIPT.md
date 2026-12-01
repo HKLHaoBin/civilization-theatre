@@ -8,7 +8,10 @@
 - Preserved CLI/archive/server/frontend/1488 supervisor contracts, WAL/SHM/journal immutability, manifest digest attestation, no model/provider calls, no world writes, forward-only card CAS, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
 - Permitted checks: `app.tests.test_issue4_replay_contract` exit 0; 18 tests passed. `app.tests.test_server` exit 0; 10 tests passed. `app.tests.test_web_assets` exit 0; 2 tests passed. Frontend blank-card regression passed 1/1. Node syntax checks, `py_compile`, and `git diff --check` exited 0.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
-- Source/tests/receipt delivery commit, exact remote head, PR update comment, and final PR readback will be appended after the authorized commit/push/readback sequence. Review remains `not-started`; no self-review or merge was performed.
+- Source/tests/receipt delivery commit: `3c1e53c7704b962fd5627c325279512ef6f52fdc`; `git push origin issue/i4-r1` exited 0 and `git ls-remote origin refs/heads/issue/i4-r1` read back the same exact head.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `3c1e53c7704b962fd5627c325279512ef6f52fdc`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7308681584`; the exact comment body and URL were read back through GitHub API.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head must be read back separately before the completion relay is written. Review remains `not-started`; no self-review or merge was performed.
 
 # Issue #4 constrained fix/re-review R3
 
