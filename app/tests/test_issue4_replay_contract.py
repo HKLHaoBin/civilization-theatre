@@ -1088,6 +1088,58 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                         make_replay_server(**self.fixture.kwargs())
 
+    def test_strict_and_legacy_archives_reject_malformed_economy_trace_inputs_before_ready(self):
+        from app.replay import make_replay_server
+
+        units = {'grain': 'grain_unit', 'iron': 'iron_unit'}
+        materials = {'place-1': {'iron': 0}}
+        cases = (
+            ('units collection', lambda state: state.update(
+                economy={'units': [], 'materials': {}, 'tasks': []})),
+            ('materials entry', lambda state: state.update(
+                economy={'units': units, 'materials': {'place-1': {}}, 'tasks': []})),
+            ('tasks entry', lambda state: state.update(
+                economy={'units': units, 'materials': materials, 'tasks': [{}]})),
+        )
+
+        def install_trace(legacy):
+            decision = {
+                'world_id': self.fixture.world_id, 'base_revision': 1,
+                'ruling': '成功', 'reason': '合成理由', 'goal': '合成目标',
+                'costs': [], 'benefits': [], 'effects': [{'action': 'wait'}],
+            }
+            receipt = {
+                'world_id': self.fixture.world_id, 'person_id': 'person-1',
+                'intent_id': 'intent-1', 'status': 'committed',
+                'decision_version': 1, 'time': 0,
+                'effect': {'effects': [{'action': 'wait'}]},
+            }
+            with closing(sqlite3.connect(self.fixture.db)) as db:
+                db.executescript(
+                    'CREATE TABLE dm_proposals (intent_id TEXT, world_id TEXT, person_id TEXT, text TEXT);'
+                    'CREATE TABLE dm_decisions (intent_id TEXT, version INTEGER, data TEXT);'
+                    'CREATE TABLE dm_timeline (intent_id TEXT, kind TEXT, version INTEGER, visible_from INTEGER);')
+                db.execute('INSERT INTO intents VALUES (?,?,?,?)',
+                           ('intent-1', 'person-1', '{}', json.dumps(receipt, ensure_ascii=False)))
+                db.execute('INSERT INTO dm_proposals VALUES (?,?,?,?)',
+                           ('intent-1', self.fixture.world_id, 'person-1', '原话'))
+                db.execute('INSERT INTO dm_decisions VALUES (?,?,?)',
+                           ('intent-1', 1, json.dumps(decision, ensure_ascii=False)))
+                db.executemany('INSERT INTO dm_timeline VALUES (?,?,?,?)', (
+                    ('intent-1', 'proposal', 0, 1),
+                    ('intent-1', 'decision', 1, 1),
+                    ('intent-1', 'commit', 1, 2)))
+                db.commit()
+            self.fixture._write_manifest(legacy=legacy)
+
+        for legacy in (False, True):
+            for label, mutate in cases:
+                with self.subTest(legacy=legacy, case=label):
+                    self._rewrite_fixture_states(mutate, legacy=legacy)
+                    install_trace(legacy)
+                    with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                        make_replay_server(**self.fixture.kwargs())
+
     def test_strict_and_legacy_archive_require_private_maps_before_startup(self):
         from app.replay import make_replay_server
         cases = (

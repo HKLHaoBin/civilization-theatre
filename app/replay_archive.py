@@ -323,6 +323,47 @@ def _validate_public_state(state, persons):
     return place_ids
 
 
+def _validate_economy_state(state, place_ids):
+    """Validate the economy fields consumed by committed trace rendering."""
+    if 'economy' not in state:
+        return
+    economy = state['economy']
+    if (type(economy) is not dict
+            or not {'units', 'materials', 'tasks'} <= set(economy)):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    units = economy['units']
+    if (type(units) is not dict or len(units) < 2 or 'grain' not in units
+            or any(not _nonempty_text(resource) or not _nonempty_text(unit)
+                   for resource, unit in units.items())):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    resources = set(units) - {'grain'}
+
+    materials = economy['materials']
+    if type(materials) is not dict or set(materials) != place_ids:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for values in materials.values():
+        if (type(values) is not dict or set(values) != resources
+                or any(not _finite_number(value) or value < 0
+                       for value in values.values())):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+    tasks = economy['tasks']
+    if type(tasks) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for task in tasks:
+        if (type(task) is not dict
+                or not {'status', 'place_id', 'reserved_inputs'} <= set(task)
+                or task['status'] not in ('pending', 'completed')
+                or not _nonempty_text(task['place_id'])
+                or task['place_id'] not in place_ids
+                or type(task['reserved_inputs']) is not dict
+                or any(type(resource) is not str or resource not in resources
+                       or not _finite_number(value) or value < 0
+                       for resource, value in task['reserved_inputs'].items())):
+            raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_place_history(states):
     """Keep place identity and route references stable across snapshots."""
     if not states:
@@ -668,6 +709,7 @@ def _validate_route_state(state):
         _validate_queue(state)
     person_ids = _validate_persons(state['persons'])
     place_ids = _validate_public_state(state, state['persons'])
+    _validate_economy_state(state, place_ids)
     _validate_events(state['events'])
     _validate_edges(state, place_ids)
     _validate_private_state(state, person_ids)

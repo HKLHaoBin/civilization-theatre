@@ -1,3 +1,16 @@
+# Issue #4 constrained fix/re-review R13
+
+- Stage: `i4-fix-r13-20261202`; child session: `local-10afc3444c7827fe4bbdefd0256d977b30ec8339ff1be7dc1b6139bb469ae590`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `6d3b74cff3abce39fe04bff9110abede5d64baaa`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the supplied economy schema gap in `app/replay_archive.py`: optional economy state now validates the `units`, `materials`, and `tasks` collections plus every field consumed by committed `Adjudicator.trace` timeline rendering before strict or legacy archive readiness. Malformed economy data now refuses with stable `INCOMPATIBLE_ARCHIVE` rather than reaching `/api/state` rendering.
+- Added focused redacted regressions in `app/tests/test_issue4_replay_contract.py` for malformed units, materials, and tasks with committed trace tables across strict and legacy manifests.
+- Entry control run reproduced the supplied gap: the six strict/legacy malformed-economy cases admitted the archive before the fix; the focused test exited 1 with six expected assertion failures.
+- Permitted checks after the fix: the focused economy regression passed 1 method with 6 subtests; `app.tests.test_issue4_replay_contract` passed 39 tests; `app.tests.test_server` passed 10 tests; `app.tests.test_web_assets` passed 2 tests; the frontend card-validation regression passed 3 checks; `py_compile`, Node syntax checks, and `git diff --check` exited 0.
+- The candidate diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
+- Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt.
+- Source/tests/receipt delivery commit, exact remote head, PR update/readback, and final receipt follow-up will be recorded after delivery verification; no receipt values are fabricated.
+
 # Issue #4 constrained fix/re-review R12
 
 - Stage: `i4-fix-r12-20261202`; child session: `local-83b0b37543a62e02935e258cb279d855c6ee427d428541c11be9c582cecbc6d9`.
