@@ -9,7 +9,11 @@
 - The candidate source/test diff contains only `app/replay_archive.py` and `app/tests/test_issue4_replay_contract.py` before this receipt update. Previous replay/archive/CLI/frontend/immutability/digest/WAL/SHM/CAS/no-write/1488 supervisor contracts, merged I2/I5/I6/I7 contracts, frozen G1033/old fixtures, and unrelated files remain untouched.
 - No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified. No self-review or merge was performed; review remains `not-started`.
 - Intended source/tests/docs files for this stage: `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and `WORKER-RECEIPT.md`.
-- Source/tests/receipt delivery and final PR readback are pending the verified commit/push; the completion relay will be written only after exact remote-head and PR readback.
+- Source/tests/receipt delivery commit: `98cd20697012c18a505f37f196ec3df2b58d174a`; it contains only `app/replay_archive.py`, `app/tests/test_issue4_replay_contract.py`, and this receipt for the R14 source stage.
+- `git push origin issue/i4-r1` exited 0; `git ls-remote origin refs/heads/issue/i4-r1` read back exact source-delivery head `98cd20697012c18a505f37f196ec3df2b58d174a`.
+- PR update comment readback: `https://github.com/HKLHaoBin/civilization-theatre/pull/17#issuecomment-7325751528`; the exact R14 delivery body and URL were read back through the GitHub API.
+- PR delivery readback at source head: `https://github.com/HKLHaoBin/civilization-theatre/pull/17`, state `OPEN`, base `main` / `93806f7a2065abe283f9e26de663b97129e48b3e`, head `issue/i4-r1` / `98cd20697012c18a505f37f196ec3df2b58d174a`.
+- This receipt follow-up is documentation-only after the verified source/tests push and PR update. Its final receipt commit and exact remote head will be verified before the completion relay; review remains `not-started` and no merge was performed.
 
 # Issue #4 constrained fix/re-review R13
 
