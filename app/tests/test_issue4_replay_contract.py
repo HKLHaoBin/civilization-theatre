@@ -81,13 +81,14 @@ class Issue4ArchiveFixture:
                            (sequence, json.dumps(state, ensure_ascii=False, sort_keys=True)))
             db.commit()
 
-    def _write_manifest(self, *, world_override=None):
+    def _write_manifest(self, *, world_override=None, legacy=False):
         world = self.db.read_bytes()
         files = {'world.sqlite': hashlib.sha256(world).hexdigest()}
         for name in ('index.html', 'app.js', 'app.css'):
             files[name] = hashlib.sha256((ROOT / 'app/web' / name).read_bytes()).hexdigest()
-        manifest = {'schema': 'replay-archive-v1',
-                    'world_id': world_override or self.world_id, 'files': files}
+        manifest = {'world_id': world_override or self.world_id, 'files': files}
+        if not legacy:
+            manifest['schema'] = 'replay-archive-v1'
         self.manifest.write_text(json.dumps(manifest, sort_keys=True), encoding='utf-8')
 
     def _make_wal_archive(self):
@@ -221,6 +222,20 @@ class ReplayAdmissionContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
             make_replay_server(**self.fixture.kwargs())
 
+    def test_admission_rejects_world_bytes_changed_after_validation(self):
+        from app.replay_archive import ReplayArchive
+        import app.replay_archive as replay_archive
+
+        original_validate = replay_archive._validate_database
+
+        def validate_then_mutate(path, world_id, *, strict, immutable=False):
+            original_validate(path, world_id, strict=strict, immutable=immutable)
+            path.write_bytes(path.read_bytes() + b'unattested admission mutation')
+
+        with patch.object(replay_archive, '_validate_database', side_effect=validate_then_mutate):
+            with self.assertRaisesRegex(ValueError, 'SOURCE_MISMATCH'):
+                ReplayArchive.open(self.fixture.manifest, self.fixture.data, ROOT / 'app/web')
+
     def test_strict_archive_requires_every_observe_person_field_before_startup(self):
         from app.replay import make_replay_server
         for field in ('name', 'country_id', 'office', 'location'):
@@ -241,6 +256,29 @@ class ReplayAdmissionContractTests(unittest.TestCase):
                                    (json.dumps(state, ensure_ascii=False, sort_keys=True), sequence))
                     db.commit()
                 self.fixture._write_manifest()
+                with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
+                    make_replay_server(**self.fixture.kwargs())
+
+    def test_legacy_archive_requires_every_observe_person_field_before_startup(self):
+        from app.replay import make_replay_server
+        for field in ('name', 'country_id', 'office', 'location'):
+            with self.subTest(field=field):
+                for suffix in ('-wal', '-shm', '-journal'):
+                    path = Path(str(self.fixture.db) + suffix)
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                if self.fixture.db.exists():
+                    self.fixture.db.unlink()
+                self.fixture._write_database()
+                with closing(sqlite3.connect(self.fixture.db)) as db:
+                    rows = db.execute('SELECT seq,state FROM snapshots').fetchall()
+                    for sequence, raw in rows:
+                        state = json.loads(raw)
+                        state['persons'][0].pop(field, None)
+                        db.execute('UPDATE snapshots SET state=? WHERE seq=?',
+                                   (json.dumps(state, ensure_ascii=False, sort_keys=True), sequence))
+                    db.commit()
+                self.fixture._write_manifest(legacy=True)
                 with self.assertRaisesRegex(ValueError, 'INCOMPATIBLE_ARCHIVE'):
                     make_replay_server(**self.fixture.kwargs())
 

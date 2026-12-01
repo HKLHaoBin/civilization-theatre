@@ -138,6 +138,16 @@ def _validate_card(person):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
 
 
+def _validate_person_observe_fields(person):
+    if type(person) is not dict or not _PERSON_OBSERVE_KEYS <= set(person):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    if (any(type(person[key]) is not str or not person[key].strip()
+            for key in ('name', 'country_id', 'office'))
+            or (person['location'] is not None
+                and (type(person['location']) is not str or not person['location'].strip()))):
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+
+
 def _validate_state(state, sequence, world_id):
     if type(state) is not dict or not _REQUIRED_STATE_KEYS <= set(state):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
@@ -158,13 +168,9 @@ def _validate_state(state, sequence, world_id):
     person_ids = set()
     for person in state['persons']:
         if (type(person) is not dict or type(person.get('id')) is not str
-                or not person['id'] or person['id'] in person_ids
-                or not _PERSON_OBSERVE_KEYS <= set(person)
-                or any(type(person[key]) is not str or not person[key].strip()
-                       for key in ('name', 'country_id', 'office'))
-                or (person['location'] is not None
-                    and (type(person['location']) is not str or not person['location'].strip()))):
+                or not person['id'] or person['id'] in person_ids):
             raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+        _validate_person_observe_fields(person)
         person_ids.add(person['id'])
         _validate_card(person)
     if set(state['_observations']) != person_ids or set(state['_messages']) != person_ids:
@@ -188,6 +194,11 @@ def _validate_legacy_state(state, sequence, world_id):
             or type(state.get('revision')) is not int
             or state['revision'] != sequence or state['revision'] < 1):
         raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    persons = state.get('persons')
+    if type(persons) is not list:
+        raise ReplayArchiveError('INCOMPATIBLE_ARCHIVE')
+    for person in persons:
+        _validate_person_observe_fields(person)
 
 
 def _validate_database(path, world_id, *, strict, immutable=False):
@@ -264,6 +275,7 @@ class ReplayArchive:
         files = manifest.get('files')
         if type(files) is not dict or set(files) != ASSET_NAMES:
             raise ReplayArchiveError('INVALID_MANIFEST')
+        attested_world_sha256 = files['world.sqlite']
         blobs = {}
         for name, expected in files.items():
             if (type(expected) is not str
@@ -289,13 +301,15 @@ class ReplayArchive:
         if _sidecar_fingerprint(world_path) != sidecar_fingerprint:
             raise ReplayArchiveError('UNSAFE_SIDECAR')
         try:
-            world_sha256 = _sha256_file(world_path)
+            final_world_sha256 = _sha256_file(world_path)
         except OSError:
             raise ReplayArchiveError('INVALID_FILE') from None
+        if final_world_sha256 != attested_world_sha256:
+            raise ReplayArchiveError('SOURCE_MISMATCH')
         if _sidecar_fingerprint(world_path) != sidecar_fingerprint:
             raise ReplayArchiveError('UNSAFE_SIDECAR')
         return cls(manifest_path, data, web, world_path, world_id,
-                   schema, blobs, world_sha256, sidecar_fingerprint,
+                   schema, blobs, attested_world_sha256, sidecar_fingerprint,
                    immutable_readonly)
 
     def assert_unchanged(self):

@@ -1,3 +1,15 @@
+# Issue #4 constrained fix/re-review R2
+
+- Stage: `i4-fix-r2-20261201`; child session: `local-c17ec375df69aaaf0b3cd84e470da4157cb2f2368a7473a43a497d0187be530d`.
+- Entry root/branch/head: `D:/Dev/src/civilization-theatre-workers/i4-r1`, `issue/i4-r1`, `f3a42d50590597d7cea438307fa1cd08db38fdb6`; required base `93806f7a2065abe283f9e26de663b97129e48b3e` is an ancestor.
+- Preserved the existing clean linked i4-r1 worktree and all pre-existing untracked worker prompts, logs, and relay files. The dirty legacy `D:/Dev/src/civilization-theatre-workers/i4` worktree was not used.
+- Fixed only the two supplied archive-admission findings: final `world.sqlite` bytes must still match the manifest-attested digest after database validation, and legacy four-file manifests now validate every person field consumed by `WorldStore.observe()` (`name`, `country_id`, `office`, and `location`) before readiness.
+- Added focused fake/redacted regressions in `app/tests/test_issue4_replay_contract.py` for post-validation world-byte mutation and missing legacy person fields. `assert_unchanged()` retains the manifest-attested digest rather than an unverified post-read digest.
+- Preserved WAL/SHM/journal fencing, strict refusal, replay CLI, map/timeline/person routes, forward-only card CAS, no model/provider calls, no world writes, 1488 supervisor compatibility, merged I2/I5/I6/I7 contracts, and frozen G1033/old fixtures.
+- Permitted checks: Issue #4 contract 12/12, server contract 10/10, web assets 2/2, frontend blank-card regression 1/1; `py_compile`, Node syntax checks, and `git diff --check` all exit 0.
+- No model/provider, credential, live service, browser, device, paid, CI, release, or product acceptance call was made. Real browser/product acceptance remains unauthorized and unverified.
+- Source/receipt delivery, push, PR update, and exact remote-head readback remain pending this stage's final delivery follow-up. Review remains `not-started`; no self-review or merge was performed.
+
 # Issue #4 constrained fix/re-review R1
 
 - Stage: `i4-fix-r1-20261201`; child session: `local-b979f902e312531620f8c4c563a9c4031a8371fadc951a20ba69b706393a3686`.
